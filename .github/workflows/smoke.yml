@@ -1,0 +1,11 @@
+name: xenobox runner smoke
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  mac:
+    runs-on: xenoci-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers && xcodebuild -version && xcrun simctl list runtimes | head -20
+      - run: df -h / && sysctl -n hw.ncpu hw.memsize
