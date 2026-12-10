@@ -1,6 +1,5 @@
 name: xenobox runner smoke
 on:
-  push:
   workflow_dispatch:
 jobs:
   mac:
