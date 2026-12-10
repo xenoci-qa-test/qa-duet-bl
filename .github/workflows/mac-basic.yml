@@ -1,0 +1,19 @@
+name: mac-basic
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  swift:
+    runs-on: xenoci-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine info
+        run: |
+          date -u +%FT%TZ
+          sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize
+          xcodebuild -version
+          ls /Applications | grep -i xcode || true
+          df -h / | tail -1
+      - name: Build (second run should be faster if caching works)
+        working-directory: apps/swift-hello
+        run: |
+          time swift build -c release
+          .build/release/hello
