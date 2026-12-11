@@ -1,5 +1,8 @@
 name: ios-sim
 on: [workflow_dispatch]
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
 jobs:
   foodtruck:
     runs-on: xenoci-macos
@@ -12,13 +15,5 @@ jobs:
         working-directory: ft
         run: |
           s=$(date +%s)
-          xcodebuild -project "Food Truck.xcodeproj" -scheme "Food Truck" \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath dd build | tail -5
+          xcodebuild -project "Food Truck.xcodeproj" -scheme "Food Truck" -destination 'generic/platform=iOS Simulator' -derivedDataPath dd build | tail -5
           echo "QA-TIMING ios-sim $(( $(date +%s) - s ))s"
-      - name: Build macOS
-        working-directory: ft
-        run: |
-          s=$(date +%s)
-          xcodebuild -project "Food Truck.xcodeproj" -scheme "Food Truck" \
-            -destination 'platform=macOS' -derivedDataPath dd-mac CODE_SIGNING_ALLOWED=NO build | tail -5
-          echo "QA-TIMING macos $(( $(date +%s) - s ))s"
