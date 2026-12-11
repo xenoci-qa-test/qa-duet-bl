@@ -1,0 +1,20 @@
+name: label-probe
+on: [workflow_dispatch]
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  probe:
+    strategy:
+      max-parallel: 2
+      fail-fast: false
+      matrix:
+        label: [xenoci-macos-latest, xenoci-macos, xenoci-standard, xenoci]
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 10
+    steps:
+      - name: Machine info
+        run: |
+          echo "QA-LABEL ${{ matrix.label }} runner=${RUNNER_NAME:-?} os=$(sw_vers -productVersion) arch=$(uname -m) cpu=$(sysctl -n hw.ncpu) mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB disk_free=$(df -g / | awk 'NR==2{print $4}')GB"
+          echo "QA-XCODE $(xcodebuild -version | tr '\n' ' ') sims=$(xcrun simctl list devices available | grep -c iPhone || true)"
+          echo "QA-TOOLS brew=$(command -v brew || echo none) node=$(node -v 2>/dev/null || echo none) ruby=$(ruby -v 2>/dev/null | cut -d' ' -f2 || echo none) pod=$(pod --version 2>/dev/null || echo none)"
