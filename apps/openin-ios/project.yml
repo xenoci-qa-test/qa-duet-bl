@@ -1,0 +1,39 @@
+name: OpenInQA
+options:
+  bundleIdPrefix: dev.xenoqa
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  OpenInQA:
+    type: application
+    platform: iOS
+    sources: [OpenInQA]
+    info:
+      path: OpenInQA/Info.plist
+      properties:
+        UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.xenoqa.openin
+            CFBundleURLSchemes: [openinqa]
+        LSApplicationQueriesSchemes: [maps]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.xenoqa.OpenInQA
+  OpenInQAUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [OpenInQAUITests]
+    dependencies:
+      - target: OpenInQA
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.xenoqa.OpenInQAUITests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  OpenInQA:
+    build:
+      targets:
+        OpenInQA: all
+        OpenInQAUITests: [test]
+    test:
+      targets: [OpenInQAUITests]
