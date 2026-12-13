@@ -1,0 +1,47 @@
+name: rnb-cache-300mb
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "run label (e.g. a, b, c)"
+        required: false
+        default: "x"
+  push:
+    branches: [main]
+    paths: ['.github/workflows/rnb-cache-300mb.yml']
+jobs:
+  cache:
+    runs-on: xenobox
+    timeout-minutes: 20
+    steps:
+      - name: probe
+        run: |
+          echo "runner=$RUNNER_NAME tag=${{ inputs.tag }} run=${{ github.run_id }} attempt=${{ github.run_attempt }}"
+          echo "ACTIONS_CACHE_URL=${ACTIONS_CACHE_URL:-none} ACTIONS_RESULTS_URL=${ACTIONS_RESULTS_URL:-none} ACTIONS_CACHE_SERVICE_V2=${ACTIONS_CACHE_SERVICE_V2:-none}"
+          df -h "$RUNNER_TEMP" | tail -1
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        id: c
+        with:
+          path: ${{ runner.temp }}/rnb-blob
+          key: rnb-cache-300mb-v1
+      - name: restore result
+        run: |
+          d="$RUNNER_TEMP/rnb-blob"
+          secs=$(( $(date +%s) - T0 ))
+          if [ "${{ steps.c.outputs.cache-hit }}" = "true" ]; then
+            size=$(stat -f %z "$d/blob.bin" 2>/dev/null || echo 0)
+            if shasum -a 256 -c "$d/blob.sha256" >/dev/null 2>&1; then v=ok; else v=BAD; fi
+            msg="cache-hit=true size=$size verify=$v restore_secs=$secs tag=${{ inputs.tag }}"
+          else
+            mkdir -p "$d"
+            g0=$(date +%s)
+            dd if=/dev/urandom of="$d/blob.bin" bs=1m count=300 2>/dev/null
+            (cd "$d" && shasum -a 256 blob.bin > blob.sha256)
+            size=$(stat -f %z "$d/blob.bin")
+            msg="cache-hit=${{ steps.c.outputs.cache-hit }} size=$size made_secs=$(( $(date +%s) - g0 )) tag=${{ inputs.tag }} (saved in post step)"
+          fi
+          echo "RNB_CACHE $msg"
+          echo "::notice title=RNB_CACHE::$msg"
+          echo "### RNB_CACHE" >> "$GITHUB_STEP_SUMMARY"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
