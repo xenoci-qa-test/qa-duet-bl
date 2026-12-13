@@ -1,0 +1,13 @@
+name: iOS
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: xenobox
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Swift app
+        working-directory: apps/swift-hello
+        run: |
+          xcodebuild -version
+          swift build -c release
+          .build/release/hello
