@@ -1,0 +1,42 @@
+name: rnb-node-web
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/rnb-node-web.yml']
+concurrency:
+  group: rnb-node-web-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: xenobox
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: xenobox probe
+        if: always()
+        run: |
+          echo "runner=$RUNNER_NAME os=$(sw_vers -productVersion) xcode=$(xcodebuild -version | head -1) cpu=$(sysctl -n hw.ncpu) mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))G"
+          echo "ACTIONS_CACHE_URL=${ACTIONS_CACHE_URL:-none} ACTIONS_RESULTS_URL=${ACTIONS_RESULTS_URL:-none}"
+          df -h / | tail -1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: create web app
+        run: |
+          npm create vite@6 webapp -- --template react-ts >/dev/null
+          cd webapp && npm install --package-lock-only --no-audit --no-fund >/dev/null
+      - uses: actions/setup-node@v4
+        id: sn
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - name: install build test
+        working-directory: webapp
+        run: |
+          echo "setup-node cache-hit=${{ steps.sn.outputs.cache-hit }}"
+          start=$(date +%s)
+          npm ci --no-audit --no-fund 2>&1 | tail -2
+          npm run build 2>&1 | tail -4
+          echo "RNB_SECONDS ci_build=$(( $(date +%s) - start ))"
