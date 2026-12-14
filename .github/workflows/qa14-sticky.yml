@@ -1,0 +1,68 @@
+name: qa14-sticky
+# S1: three jobs of one repo at once. Checks what the repository disk (sticky) hands to the next run.
+# Run it twice by hand (tag r1, then r2). No checkout before the first look, so the restored disk is seen as is.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "run label (r1, r2, ...)"
+        required: false
+        default: "r1"
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  slot:
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3]
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - name: identity and what the disk already holds
+        run: |
+          now=$(date +%s); echo "T0=$now" >> "$GITHUB_ENV"
+          boot=$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
+          uuid=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}')
+          side="$(dirname "$GITHUB_WORKSPACE")/qa14-side"
+          dd="$HOME/Library/Developer/Xcode/DerivedData"
+          ws_marks=$(ls "$GITHUB_WORKSPACE/.qa14" 2>/dev/null | tr '\n' ',' || true)
+          side_marks=$(ls "$side" 2>/dev/null | grep -v big | tr '\n' ',' || true)
+          dd_marks=$(ls "$dd" 2>/dev/null | grep qa14 | tr '\n' ',' || true)
+          home_marks=$(ls "$HOME" | grep qa14 | tr '\n' ',' || true)
+          tmp_marks=$(ls /tmp | grep qa14 | tr '\n' ',' || true)
+          shared=$(cat "$side/shared.log" 2>/dev/null | tr '\n' ';' || true)
+          big="none"
+          if [ -f "$side/big-${{ matrix.slot }}.bin" ]; then
+            if (cd "$side" && shasum -a 256 -c "big-${{ matrix.slot }}.sha" >/dev/null 2>&1); then big=ok; else big=BAD; fi
+          fi
+          line="slot=${{ matrix.slot }} tag=${{ inputs.tag }} run=$GITHUB_RUN_ID host=$(hostname -s) uuid=${uuid:0:8} boot_age=$((now-boot))s runner=$RUNNER_NAME ws_entries=$(ls -A "$GITHUB_WORKSPACE" 2>/dev/null | wc -l | tr -d ' ') ws_marks=[$ws_marks] side_marks=[$side_marks] big=$big dd_marks=[$dd_marks] home_marks=[$home_marks] tmp_marks=[$tmp_marks] shared=[$shared]"
+          echo "QA14-S1-PRE $line"
+          echo "::notice title=QA14-S1-PRE slot ${{ matrix.slot }}::$line"
+          df -h / "$GITHUB_WORKSPACE" | tail -2
+      - uses: actions/checkout@v4
+      - name: what survived checkout
+        run: |
+          echo "QA14-S1-AFTER-CHECKOUT slot=${{ matrix.slot }} ws_marks=[$(ls "$GITHUB_WORKSPACE/.qa14" 2>/dev/null | tr '\n' ',' || true)]"
+      - name: leave markers on every disk place
+        run: |
+          stamp="$GITHUB_RUN_ID-s${{ matrix.slot }}-$(date +%H%M%S)"
+          side="$(dirname "$GITHUB_WORKSPACE")/qa14-side"
+          dd="$HOME/Library/Developer/Xcode/DerivedData"
+          mkdir -p "$GITHUB_WORKSPACE/.qa14" "$side" "$dd"
+          echo "$stamp" > "$GITHUB_WORKSPACE/.qa14/$stamp"
+          echo "$stamp" > "$side/$stamp"
+          echo "$stamp" >> "$side/shared.log"
+          echo "$stamp" > "$dd/qa14-$stamp"
+          echo "$stamp" > "$HOME/qa14-$stamp"
+          echo "$stamp" > "/tmp/qa14-$stamp"
+          if [ ! -f "$side/big-${{ matrix.slot }}.bin" ]; then
+            g=$(date +%s)
+            dd if=/dev/urandom of="$side/big-${{ matrix.slot }}.bin" bs=1m count=200 2>/dev/null
+            (cd "$side" && shasum -a 256 "big-${{ matrix.slot }}.bin" > "big-${{ matrix.slot }}.sha")
+            echo "QA14-S1-BIG wrote 200MB in $(( $(date +%s) - g ))s"
+          fi
+          line="slot=${{ matrix.slot }} wrote=$stamp job_secs=$(( $(date +%s) - T0 )) end_epoch=$(date +%s)"
+          echo "QA14-S1-END $line"
+          echo "::notice title=QA14-S1-END slot ${{ matrix.slot }}::$line"
