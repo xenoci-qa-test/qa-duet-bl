@@ -1,0 +1,44 @@
+name: qa14-rdbig
+on:
+  workflow_dispatch:
+jobs:
+  bigdisk:
+    runs-on: xenobox
+    steps:
+      - name: check previous big file
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14b
+          mkdir -p "$D"
+          if [ -f "$D/big.bin" ]; then
+            t0=$(date +%s)
+            sum=$(shasum -a 256 "$D/big.bin" | cut -c1-16)
+            t1=$(date +%s)
+            echo "PREV_SUM=$sum" >> "$GITHUB_ENV"
+            echo "PREV_SAVED=$(cat "$D/sum.txt" 2>/dev/null)" >> "$GITHUB_ENV"
+            echo "PREV_FROM=$(cat "$D/run.txt" 2>/dev/null)" >> "$GITHUB_ENV"
+            echo "READ_S=$((t1-t0))" >> "$GITHUB_ENV"
+          else
+            echo "PREV_SUM=none" >> "$GITHUB_ENV"
+          fi
+          echo "FREE_BEFORE=$(df -k "$D" | awk 'NR==2{print $4}')" >> "$GITHUB_ENV"
+      - name: write 5 GB of random data to the repository disk
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14b
+          t0=$(date +%s)
+          dd if=/dev/urandom of="$D/big.bin" bs=1m count=5120 2>/dev/null
+          sync
+          t1=$(date +%s)
+          shasum -a 256 "$D/big.bin" | cut -c1-16 > "$D/sum.txt"
+          echo "$GITHUB_RUN_ID" > "$D/run.txt"
+          echo "WRITE_S=$((t1-t0))" >> "$GITHUB_ENV"
+          echo "NEW_SUM=$(cat "$D/sum.txt")" >> "$GITHUB_ENV"
+          echo "FREE_AFTER=$(df -k "$D" | awk 'NR==2{print $4}')" >> "$GITHUB_ENV"
+      - name: verdict
+        if: always()
+        shell: bash {0}
+        run: |
+          match=no; [ "$PREV_SUM" = "$PREV_SAVED" ] && match=yes
+          echo "QA14-RDB run=$GITHUB_RUN_ID prev_from=$PREV_FROM prev_sum=$PREV_SUM prev_saved=$PREV_SAVED match=$match read_s=$READ_S write_s=$WRITE_S new_sum=$NEW_SUM free_before_kb=$FREE_BEFORE free_after_kb=$FREE_AFTER runner=$RUNNER_NAME"
+          echo "::notice::QA14-RDB run=$GITHUB_RUN_ID prev_from=$PREV_FROM match=$match read_s=$READ_S write_s=$WRITE_S"
