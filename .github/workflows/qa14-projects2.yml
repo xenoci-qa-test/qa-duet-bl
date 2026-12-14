@@ -73,7 +73,7 @@ jobs:
               [ -d qa14_flutter ] || { flutter create --platforms ios --org dev.qa14 qa14_flutter >/dev/null; (cd qa14_flutter && flutter pub add url_launcher shared_preferences path_provider >/dev/null); src=created; }
               d=$(date +%s); (cd qa14_flutter && flutter pub get >/dev/null); echo "QA14-T $P pub_get=$(( $(date +%s) - d ))s" ;;
             rn-app)
-              [ -d QA14RN ] || { npx -y @react-native-community/cli@latest init QA14RN --skip-git-init --install-pods false --pm npm > "$RUNNER_TEMP/rn-init.log" 2>&1; src=created; }
+              [ -d QA14RN ] || { rnv=$(npm view react-native version 2>/dev/null); echo "QA14-T $P react_native=$rnv"; npx -y @react-native-community/cli@latest init QA14RN --version "$rnv" --skip-git-init --install-pods false --pm npm > "$RUNNER_TEMP/rn-init.log" 2>&1; src=created; }
               d=$(date +%s); (cd QA14RN && npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1); echo "QA14-T $P npm_install=$(( $(date +%s) - d ))s"
               d=$(date +%s); (cd QA14RN/ios && pod install > "$RUNNER_TEMP/pod.log" 2>&1); echo "QA14-T $P pod_install=$(( $(date +%s) - d ))s" ;;
           esac
@@ -98,14 +98,15 @@ jobs:
           echo "::notice title=QA14-S3-TIME $P::$line"
       - name: QA14-S3 why (last step on purpose)
         if: always()
+        shell: bash {0}
         run: |
           why=""
           for f in rn-init npm pod build; do
             [ -f "$RUNNER_TEMP/$f.log" ] || continue
-            w=$(grep -E "error:|error |Error:|ERR!|failed|Failed|BUILD FAILED|\*\* BUILD|Unable to|Could not|No such|not found" "$RUNNER_TEMP/$f.log" | grep -v '^ *$' | tail -4 | tr '\n' '|' | cut -c1-500)
-            why="$why $f=[${w:-$(tail -2 "$RUNNER_TEMP/$f.log" | tr '\n' '|' | cut -c1-300)}]"
+            w=$( { grep -E "error:|error |Error:|ERR!|failed|Failed|BUILD FAILED|\*\* BUILD|Unable to|Could not|No such|not found" "$RUNNER_TEMP/$f.log" || true; } | grep -v '^ *$' | tail -4 | tr '\n' '|' | cut -c1-500 || true)
+            why="$why $f=[${w:-$(tail -2 "$RUNNER_TEMP/$f.log" | tr '\n' '|' | cut -c1-300 || true)}]"
           done
-          ls_ext=$(ls "$GITHUB_WORKSPACE/ext" 2>/dev/null | tr '\n' ',')
+          ls_ext=$(ls "$GITHUB_WORKSPACE/ext" 2>/dev/null | tr '\n' ',' || true)
           line="$P tag=${{ inputs.tag }} status=${{ job.status }} ext=[$ls_ext] node=$(node -v 2>/dev/null || echo none) pod=$(pod --version 2>/dev/null || echo none) why=[${why# }] runner=$RUNNER_NAME"
           echo "QA14-S3-WHY $line"
           echo "::notice title=QA14-S3-WHY $P::$line"
