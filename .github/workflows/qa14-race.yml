@@ -1,0 +1,66 @@
+name: qa14-race
+# 184 check: three jobs of the same repo really overlap (they wait for each other),
+# each leaves a marker in the workspace, and the next run lists which markers survived.
+# Run it twice in a row; the second run's QA14-RACE lines show what the first one kept.
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  race:
+    runs-on: xenobox
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2, 3]
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - name: look before checkout
+        run: |
+          d="$GITHUB_WORKSPACE/.qa14race"
+          pre=$(ls "$d" 2>/dev/null | tr '\n' ' ' || true)
+          side=$(ls "$(dirname "$GITHUB_WORKSPACE")/qa14race-side" 2>/dev/null | tr '\n' ' ' || true)
+          echo "PRE_FOUND=[${pre% }]" >> "$GITHUB_ENV"
+          echo "SIDE_FOUND=[${side% }]" >> "$GITHUB_ENV"
+          echo "WS_BEFORE_KB=$(du -sk "$GITHUB_WORKSPACE" 2>/dev/null | cut -f1)" >> "$GITHUB_ENV"
+          echo "T_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: wait until all three race jobs run at once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          peers=0; waited=0
+          while [ $waited -lt 300 ]; do
+            peers=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$url" \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sum(1 for j in d.get("jobs",[]) if j["name"].startswith("race") and j["status"]=="in_progress"))' || echo 0)
+            [ "$peers" -ge 3 ] && break
+            sleep 5; waited=$((waited+5))
+          done
+          echo "PEERS=$peers" >> "$GITHUB_ENV"
+          echo "WAITED=$waited" >> "$GITHUB_ENV"
+          echo "T_TOGETHER=$(date +%s)" >> "$GITHUB_ENV"
+      - name: write markers while the others are running
+        run: |
+          d="$GITHUB_WORKSPACE/.qa14race"; mkdir -p "$d"
+          s="$(dirname "$GITHUB_WORKSPACE")/qa14race-side"; mkdir -p "$s"
+          m="r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}-s${{ matrix.slot }}"
+          echo "$m $(date +%s)" > "$d/$m"
+          echo "$m" > "$s/$m"
+          dd if=/dev/urandom of="$d/big-${{ matrix.slot }}.bin" bs=1m count=100 2>/dev/null
+          sleep 20
+          echo "WROTE=$m" >> "$GITHUB_ENV"
+      - name: QA14-RACE result (last step on purpose)
+        if: always()
+        run: |
+          uuid=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}')
+          git_path=$(command -v git)
+          line="slot=${{ matrix.slot }} run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT t_start=$T_START t_together=${T_TOGETHER:-none} peers=${PEERS:-0} waited=${WAITED:-0}s pre=$PRE_FOUND side=$SIDE_FOUND ws_before=${WS_BEFORE_KB:-0}KB wrote=${WROTE:-none} t_end=$(date +%s) uuid=${uuid:0:8} git=$git_path runner=$RUNNER_NAME"
+          echo "QA14-RACE $line"
+          echo "::notice title=QA14-RACE::$line"
