@@ -1,0 +1,23 @@
+name: qa14-rdlink
+on:
+  workflow_dispatch:
+jobs:
+  link:
+    runs-on: xenobox
+    steps:
+      - name: check whether disk setup followed links out of the disk, then plant fresh links
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14l
+          own() { stat -f '%Su:%Sg' "$1" 2>/dev/null || echo missing; }
+          PREV=$(cat "$D/run" 2>/dev/null || echo none)
+          echo "QA14-RDL check prev=$PREV hosts=$(own /private/etc/hosts) usr_local_bin=$(own /usr/local/bin) library_prefs=$(own /Library/Preferences) disk_root=$(own /Users/admin/.xenoci-disk) escape_link=$(readlink "$D/to_hosts" 2>/dev/null || echo none)"
+          rm -rf "$D"; mkdir -p "$D"
+          echo "$GITHUB_RUN_ID" > "$D/run"
+          ln -s /private/etc/hosts "$D/to_hosts"
+          ln -s /usr/local/bin "$D/to_usr_local_bin"
+          ln -s /Library/Preferences "$D/to_library_prefs"
+          ln -s ../.. "$D/up_two"
+          sync
+          echo "QA14-RDL wrote run=$GITHUB_RUN_ID hosts_now=$(own /private/etc/hosts) usr_local_bin_now=$(own /usr/local/bin) library_prefs_now=$(own /Library/Preferences) runner=$RUNNER_NAME"
+          echo "::notice::QA14-RDL run=$GITHUB_RUN_ID prev=$PREV"
