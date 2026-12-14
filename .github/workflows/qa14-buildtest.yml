@@ -1,0 +1,47 @@
+name: qa14-buildtest
+# Build and test like a customer: SwiftPM tests, an iOS UI test on a simulator, and a job that fails to compile on purpose.
+on:
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  swift-test:
+    runs-on: xenobox
+    timeout-minutes: 20
+    steps:
+      - name: build and test swift-argument-parser
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/ext" && cd "$GITHUB_WORKSPACE/ext"
+          src=reused; [ -d sap ] || { git clone -q --depth 1 https://github.com/apple/swift-argument-parser sap; src=cloned; }
+          cd sap
+          s=$(date +%s); swift build --build-tests 2>&1 | tail -2; b=$(( $(date +%s) - s ))
+          s=$(date +%s); swift test 2>&1 | tail -4; t=$(( $(date +%s) - s ))
+          line="sources=$src build=${b}s test=${t}s runner=$RUNNER_NAME"
+          echo "QA14-BT-SWIFT $line"; echo "::notice title=QA14-BT-SWIFT::$line"
+  ui-test:
+    runs-on: xenobox
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: xcodebuild test OpenInQA on a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          s=$(date +%s); rc=0
+          xcodebuild test -project apps/openin-ios/OpenInQA.xcodeproj -scheme OpenInQA \
+            -destination "platform=iOS Simulator,id=$udid" -resultBundlePath "$RUNNER_TEMP/r.xcresult" 2>&1 \
+            | grep -E "QA-|Test Suite|Executed|error:|\*\* TEST" | tail -30 || rc=$?
+          line="udid=${udid:0:8} test_secs=$(( $(date +%s) - s )) pipe_rc=$rc runner=$RUNNER_NAME"
+          echo "QA14-BT-UI $line"; echo "::notice title=QA14-BT-UI::$line"
+          exit $rc
+  compile-error:
+    runs-on: xenobox
+    timeout-minutes: 10
+    steps:
+      - name: a Swift package that does not compile (fails on purpose)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bad/Sources/bad" && cd "$RUNNER_TEMP/bad"
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "bad", targets: [.executableTarget(name: "bad")])' > Package.swift
+          printf '%s\n' 'let x: Int = "not a number"' 'print(x)' > Sources/bad/main.swift
+          echo "QA14-BT-FAIL expect one compile error at Sources/bad/main.swift:1"
+          swift build

@@ -1,0 +1,89 @@
+name: qa14-misc
+# S4: artifacts up/down, services/container on a Mac runner, long logs.
+on:
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  art-up:
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - name: make files
+        run: |
+          mkdir -p out/big out/many
+          dd if=/dev/urandom of=out/big/blob.bin bs=1m count=300 2>/dev/null
+          for i in $(seq 1 2000); do head -c 2048 /dev/urandom > "out/many/f$i.bin"; done
+          (cd out && find . -type f -print0 | sort -z | xargs -0 shasum -a 256 > ../sums.txt) && mv sums.txt out/
+          echo "T_UP=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa14-big
+          path: out/big
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa14-many
+          path: |
+            out/many
+            out/sums.txt
+      - name: upload time
+        run: |
+          line="upload 300MB + 2000 small files took $(( $(date +%s) - T_UP ))s runner=$RUNNER_NAME"
+          echo "QA14-S4-UP $line"; echo "::notice title=QA14-S4-UP::$line"
+  art-down:
+    needs: art-up
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - run: echo "T_DOWN=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+      - name: verify
+        run: |
+          secs=$(( $(date +%s) - T_DOWN ))
+          ls got
+          mkdir -p chk/big chk/many
+          cp got/qa14-big/blob.bin chk/big/ 2>/dev/null || true
+          cp -R got/qa14-many/many/. chk/many/ 2>/dev/null || cp -R got/qa14-many/. chk/many/ 2>/dev/null || true
+          sums=$(find got -name sums.txt | head -1)
+          ok=$(cd chk && shasum -a 256 -c "../$sums" 2>/dev/null | grep -c ': OK$' || true)
+          bad=$(cd chk && shasum -a 256 -c "../$sums" 2>/dev/null | grep -vc ': OK$' || true)
+          line="download took ${secs}s files_ok=$ok files_bad=$bad (expect 2001 ok) runner=$RUNNER_NAME"
+          echo "QA14-S4-DOWN $line"; echo "::notice title=QA14-S4-DOWN::$line"
+  services:
+    runs-on: xenobox
+    timeout-minutes: 5
+    services:
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - run: echo "QA14-S4-SERVICES reached the step; redis at localhost:6379 -> $(nc -z localhost 6379 && echo open || echo closed)"
+  container:
+    runs-on: xenobox
+    timeout-minutes: 5
+    container: node:22
+    steps:
+      - run: echo "QA14-S4-CONTAINER reached the step on $(uname -a)"
+  long-log:
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - name: 300k lines, one 200KB line, nested groups
+        run: |
+          s=$(date +%s)
+          echo "QA14-S4-LOG first line"
+          echo "::group::outer"; echo "::group::inner"; echo "inside inner"; echo "::endgroup::"; echo "::endgroup::"
+          python3 -c "
+          import sys
+          for i in range(300000):
+              sys.stdout.write('QA14 line %06d %s\n' % (i, 'x'*80))
+          sys.stdout.write('QA14 long ' + 'y'*200000 + ' END\n')
+          "
+          echo "QA14-S4-LOG last line after $(( $(date +%s) - s ))s"
+          echo "::notice title=QA14-S4-LOG::printed 300001 lines (~27MB) in $(( $(date +%s) - s ))s; check the log view, the download and the [xenoci] end lines"
+      - name: a short step after the long one
+        run: echo "QA14-S4-LOG step after long output"
