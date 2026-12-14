@@ -1,0 +1,22 @@
+name: qa14-conc
+on:
+  workflow_dispatch:
+concurrency:
+  group: qa14-conc
+  cancel-in-progress: false
+jobs:
+  hold:
+    runs-on: xenobox
+    steps:
+      - name: hold the concurrency slot
+        shell: bash {0}
+        run: |
+          echo "T_START=$(date +%s)" >> "$GITHUB_ENV"
+          echo "QA14-CONC start run=$GITHUB_RUN_ID cancel=no at=$(date +%s) runner=$RUNNER_NAME"
+          sleep 90
+      - name: verdict
+        if: always()
+        shell: bash {0}
+        run: |
+          echo "QA14-CONC run=$GITHUB_RUN_ID cancel=no t_start=$T_START t_end=$(date +%s) status=${{ job.status }} runner=$RUNNER_NAME"
+          echo "::notice::QA14-CONC run=$GITHUB_RUN_ID cancel=no status=${{ job.status }}"
