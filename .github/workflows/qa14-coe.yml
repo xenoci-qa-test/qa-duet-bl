@@ -1,0 +1,31 @@
+name: qa14-coe
+on:
+  workflow_dispatch:
+jobs:
+  softfail:
+    runs-on: xenobox
+    steps:
+      - name: read previous markers
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14e
+          mkdir -p "$D"
+          echo "PREV=$(ls "$D" 2>/dev/null | tr '\n' ' ')" >> "$GITHUB_ENV"
+      - name: write marker
+        shell: bash {0}
+        run: |
+          echo "$GITHUB_RUN_ID" > "/Users/admin/.xenoci-disk/qa14e/m-$GITHUB_RUN_ID"
+          sync
+      - name: failing step allowed to fail
+        id: soft
+        continue-on-error: true
+        run: |
+          echo "this step fails on purpose"
+          exit 1
+      - name: verdict
+        if: always()
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14e
+          echo "QA14-COE run=$GITHUB_RUN_ID soft_outcome=${{ steps.soft.outcome }} soft_conclusion=${{ steps.soft.conclusion }} prev=[$PREV] now=[$(ls "$D" 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME"
+          echo "::notice::QA14-COE run=$GITHUB_RUN_ID prev=[$PREV] soft=${{ steps.soft.outcome }}"
