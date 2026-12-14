@@ -1,0 +1,32 @@
+name: qa14-rdrace
+on:
+  workflow_dispatch:
+jobs:
+  slot:
+    runs-on: xenobox
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - name: Read what earlier runs left on the repo disk
+        run: |
+          d=/Users/admin/.xenoci-disk/qa14r
+          seen=$(ls "$d" 2>/dev/null | tr '\n' ',' | cut -c1-400)
+          echo "SEEN=${seen:-none}" >> "$GITHUB_ENV"
+          echo "T_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Write own marker and stay a while so the three overlap
+        run: |
+          d=/Users/admin/.xenoci-disk/qa14r
+          mkdir -p "$d"
+          echo "$GITHUB_RUN_ID-${{ matrix.n }}" > "$d/m-$GITHUB_RUN_ID-${{ matrix.n }}"
+          sleep 90
+          echo "SEEN_END=$(ls "$d" | tr '\n' ',' | cut -c1-400)" >> "$GITHUB_ENV"
+      - name: QA14-RDR verdict (last step on purpose)
+        if: always()
+        shell: bash {0}
+        run: |
+          line="run=$GITHUB_RUN_ID slot=${{ matrix.n }} t_start=$T_START t_end=$(date +%s) seen_start=[$SEEN] seen_end=[$SEEN_END] runner=$RUNNER_NAME"
+          echo "QA14-RDR $line"
+          echo "::notice title=QA14-RDR::$line"
