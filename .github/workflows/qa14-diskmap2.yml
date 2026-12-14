@@ -1,0 +1,43 @@
+name: qa14-diskmap2
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: xenobox
+    timeout-minutes: 10
+    steps:
+      - name: Look inside the repo disk before checkout
+        run: |
+          d=/Users/admin/.xenoci-disk
+          mnt=$(mount | awk -v d="$d" '$3==d{print $1}' | head -1)
+          top=$(ls -A "$d" 2>&1 | head -20 | tr '\n' ',' | cut -c1-300)
+          sizes=$(du -sk "$d"/* 2>/dev/null | sort -rn | head -6 | awk '{print $2":"$1"KB"}' | tr '\n' ' ')
+          prev=$(ls "$d"/qa14 2>/dev/null | tr '\n' ',' | cut -c1-200)
+          ws_link=$(ls -ld "$GITHUB_WORKSPACE" 2>&1 | cut -c1-200)
+          {
+            echo "RD_MNT=${mnt:-none}"
+            echo "RD_TOP=$top"
+            echo "RD_SIZES=$sizes"
+            echo "RD_PREV=${prev:-none}"
+            echo "WS_LINK=$ws_link"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: Try to keep a file on the repo disk
+        run: |
+          d=/Users/admin/.xenoci-disk
+          if mkdir -p "$d/qa14" 2>/dev/null && echo "$GITHUB_RUN_ID" > "$d/qa14/m-$GITHUB_RUN_ID" 2>/dev/null; then
+            dd if=/dev/zero of="$d/qa14/big-$GITHUB_RUN_ID.bin" bs=1m count=20 2>/dev/null && w=ok || w=bigfail
+          else
+            w=denied
+          fi
+          echo "RD_WRITE=$w" >> "$GITHUB_ENV"
+          echo "RD_FREE=$(df -k "$d" | awk 'NR==2{print int($4/1024)}')MB" >> "$GITHUB_ENV"
+      - name: QA14-RD verdict (last step on purpose)
+        if: always()
+        shell: bash {0}
+        run: |
+          line="run=$GITHUB_RUN_ID rd_mnt=$RD_MNT prev=[$RD_PREV] write=$RD_WRITE free=$RD_FREE top=[$RD_TOP] sizes=[$RD_SIZES] ws=[$WS_LINK] runner=$RUNNER_NAME"
+          echo "QA14-RD $line"
+          echo "::notice title=QA14-RD::$line"
