@@ -1,0 +1,42 @@
+name: qa14-diskmap
+# Where does the repository disk actually keep files between jobs? (follows bugs 184/185)
+# One job, run twice in a row. Each run first lists which earlier markers it can see, then writes a
+# new marker (and a 20MB file) to several candidate places, and prints mounts. Run 2's QA14-DISK line
+# shows which places survived run 1. Everything that decides the verdict is printed in the last step.
+on:
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  probe:
+    runs-on: xenobox
+    timeout-minutes: 10
+    steps:
+      - name: look before checkout
+        run: |
+          ws="$GITHUB_WORKSPACE"; parent="$(dirname "$ws")"
+          places="ws:$ws/.qa14disk parent:$parent/qa14disk work:$(dirname "$parent")/qa14disk home:$HOME/qa14disk cache:$HOME/Library/Caches/qa14disk dd:$HOME/Library/Developer/Xcode/DerivedData/qa14disk tmp:/tmp/qa14disk"
+          echo "PLACES=$places" >> "$GITHUB_ENV"
+          seen=""
+          for p in $places; do k=${p%%:*}; d=${p#*:}; m=$(ls "$d" 2>/dev/null | grep -c '^m-' || true); seen="$seen $k=$m"; done
+          echo "SEEN=${seen# }" >> "$GITHUB_ENV"
+          echo "WS_BEFORE=$(du -sk "$ws" 2>/dev/null | cut -f1)KB" >> "$GITHUB_ENV"
+          echo "WS_LIST=$(ls -A "$ws" 2>/dev/null | head -8 | tr '\n' ',')" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: write markers
+        run: |
+          for p in $PLACES; do d=${p#*:}; mkdir -p "$d"; echo "$GITHUB_RUN_ID" > "$d/m-$GITHUB_RUN_ID"; done
+          dd if=/dev/urandom of="$GITHUB_WORKSPACE/.qa14disk/big-$GITHUB_RUN_ID.bin" bs=1m count=20 2>/dev/null
+          echo "MOUNTS=$(mount | grep -v -E '^(devfs|map |/dev/disk[0-9]+s[0-9]+ on / )' | awk '{print $1"->"$3}' | tr '\n' ' ' | cut -c1-600)" >> "$GITHUB_ENV"
+          echo "WS_MOUNT=$(df "$GITHUB_WORKSPACE" | awk 'NR==2{print $1" "$NF}')" >> "$GITHUB_ENV"
+          echo "HOME_MOUNT=$(df "$HOME" | awk 'NR==2{print $1" "$NF}')" >> "$GITHUB_ENV"
+      - name: QA14-DISK result (last step on purpose)
+        if: always()
+        run: |
+          uuid=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}')
+          line="run=$GITHUB_RUN_ID seen=[$SEEN] ws_before=$WS_BEFORE ws_list=[$WS_LIST] ws_mount=[$WS_MOUNT] home_mount=[$HOME_MOUNT] mounts=[$MOUNTS] uuid=${uuid:0:8} runner=$RUNNER_NAME"
+          echo "QA14-DISK $line"
+          echo "::notice title=QA14-DISK::$line"
