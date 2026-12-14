@@ -1,0 +1,19 @@
+name: qa14-billmap
+on:
+  workflow_dispatch:
+jobs:
+  sleeper:
+    runs-on: xenobox
+    strategy:
+      fail-fast: false
+      matrix:
+        secs: [1, 10, 20, 40, 80]
+    steps:
+      - name: sleep a fixed time
+        shell: bash {0}
+        run: |
+          t0=$(date +%s)
+          sleep ${{ matrix.secs }}
+          t1=$(date +%s)
+          echo "QA14-BILL secs=${{ matrix.secs }} job_start=$t0 job_end=$t1 runner=$RUNNER_NAME"
+          echo "::notice::QA14-BILL secs=${{ matrix.secs }} runner=$RUNNER_NAME"
