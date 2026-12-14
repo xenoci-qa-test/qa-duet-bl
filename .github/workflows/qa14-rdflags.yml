@@ -1,0 +1,33 @@
+name: qa14-rdflags
+on:
+  workflow_dispatch:
+jobs:
+  flags:
+    runs-on: xenobox
+    steps:
+      - name: check the locked files the previous run left, then lock a fresh set
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14f
+          if [ -f "$D/run" ]; then
+            PREV=$(cat "$D/run")
+            LOCKED=$(ls -lO "$D/locked.txt" 2>/dev/null | grep -c uchg)
+            NOPERM=$(stat -f %Lp "$D/noperm" 2>/dev/null)
+            INSIDE=$(sudo -n cat "$D/noperm/inside.txt" 2>/dev/null || echo unreadable)
+            ROOTOWN=$(stat -f %Su "$D/rootfile" 2>/dev/null)
+            echo "QA14-RDF check prev=$PREV uchg=$LOCKED noperm_mode=$NOPERM inside=$INSIDE rootfile_owner=$ROOTOWN"
+          else
+            echo "QA14-RDF check prev=none"
+          fi
+          chflags -R nouchg "$D" 2>/dev/null; sudo -n chflags -R noschg,nouchg "$D" 2>/dev/null
+          chmod -R u+rwx "$D" 2>/dev/null; sudo -n rm -rf "$D" 2>/dev/null || rm -rf "$D"
+          LEFT=$([ -e "$D" ] && echo yes || echo no)
+          mkdir -p "$D"
+          echo "$GITHUB_RUN_ID" > "$D/run"
+          echo lock > "$D/locked.txt"; chflags uchg "$D/locked.txt"
+          mkdir "$D/noperm"; echo "in-$GITHUB_RUN_ID" > "$D/noperm/inside.txt"; chmod 000 "$D/noperm"
+          SUDO=$(sudo -n true 2>/dev/null && echo yes || echo no)
+          if [ "$SUDO" = yes ]; then sudo -n sh -c "echo r > '$D/rootfile'"; fi
+          sync
+          echo "QA14-RDF wrote run=$GITHUB_RUN_ID old_left_after_cleanup=$LEFT sudo=$SUDO runner=$RUNNER_NAME"
+          echo "::notice::QA14-RDF run=$GITHUB_RUN_ID sudo=$SUDO"
