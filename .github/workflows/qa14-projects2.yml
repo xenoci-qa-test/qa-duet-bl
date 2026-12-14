@@ -1,0 +1,111 @@
+name: qa14-projects2
+# S3 again, same as qa14-projects but every tool output goes to a log file and the last step prints
+# why a job failed (QA14-S3-WHY), so the reason is at the end of the log. Run it twice (cold, then warm).
+# S3: real projects, cold then warm. Run it twice by hand (tag cold, then warm).
+# No actions/checkout: each project lives in ext/<name> inside the workspace, so whatever the
+# repository disk keeps between jobs (sources, Pods, node_modules, .build, DerivedData) is seen as is.
+# Times are printed as QA14-T lines and notices. max-parallel 2 matches the org limit seen on 12-13.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "cold or warm"
+        required: false
+        default: "cold"
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        project: [xcode-foodtruck, swiftpm-swiftformat, cocoapods-sdwebimage, flutter-app, rn-app]
+    runs-on: xenobox
+    timeout-minutes: 50
+    env:
+      P: ${{ matrix.project }}
+    steps:
+      - name: tools and what the disk holds
+        run: |
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/ext"
+          have=$(ls "$GITHUB_WORKSPACE/ext" | tr '\n' ',')
+          dd=$(ls "$HOME/Library/Developer/Xcode/DerivedData" 2>/dev/null | cut -c1-24 | tr '\n' ',' || true)
+          tools="xcode=$(xcodebuild -version | head -1 | cut -d' ' -f2) swift=$(swift --version 2>/dev/null | head -1 | sed -E 's/.*version ([0-9.]+).*/\1/') pod=$(pod --version 2>/dev/null || echo none) flutter=$(flutter --version 2>/dev/null | head -1 | cut -d' ' -f2 || echo none) node=$(node -v 2>/dev/null || echo none) ruby=$(ruby -e 'print RUBY_VERSION' 2>/dev/null || echo none) brew=$(command -v brew >/dev/null && echo yes || echo no)"
+          line="$P tag=${{ inputs.tag }} runner=$RUNNER_NAME cpu=$(sysctl -n hw.ncpu) mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))G ext_has=[$have] dd=[$dd] $tools free=$(df -g / | awk 'NR==2{print $4}')GB"
+          echo "QA14-S3-PRE $line"
+          echo "::notice title=QA14-S3-PRE $P::$line"
+      - name: tool setup (not counted as project time)
+        run: |
+          s=$(date +%s); via=present
+          need_pod=no; case "$P" in cocoapods-*|flutter-*|rn-*) need_pod=yes;; esac
+          if [ $need_pod = yes ] && ! command -v pod >/dev/null; then
+            if command -v brew >/dev/null; then brew install cocoapods >/dev/null 2>&1 && via=brew || via=brew-failed; fi
+            if ! command -v pod >/dev/null; then gem install --user-install cocoapods >/dev/null 2>&1 && via=gem-user || via="$via,gem-failed"; echo "$(ruby -e 'print Gem.user_dir')/bin" >> "$GITHUB_PATH"; fi
+          fi
+          echo "QA14-T $P tool_setup=$(( $(date +%s) - s ))s pod_via=$via"
+      - name: flutter sdk if missing
+        if: matrix.project == 'flutter-app'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: node if missing
+        if: matrix.project == 'rn-app'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get sources and dependencies
+        run: |
+          cd "$GITHUB_WORKSPACE/ext"
+          s=$(date +%s); src=reused
+          case "$P" in
+            xcode-foodtruck)
+              [ -d foodtruck ] || { git clone -q --depth 1 https://github.com/apple/sample-food-truck foodtruck; src=cloned; } ;;
+            swiftpm-swiftformat)
+              [ -d swiftformat ] || { git clone -q --depth 1 https://github.com/swiftlang/swift-format swiftformat; src=cloned; }
+              d=$(date +%s); (cd swiftformat && swift package resolve >/dev/null); echo "QA14-T $P resolve=$(( $(date +%s) - d ))s" ;;
+            cocoapods-sdwebimage)
+              [ -d sdwebimage ] || { git clone -q --depth 1 https://github.com/SDWebImage/SDWebImage sdwebimage; src=cloned; }
+              d=$(date +%s); (cd sdwebimage && pod install > "$RUNNER_TEMP/pod.log" 2>&1); echo "QA14-T $P pod_install=$(( $(date +%s) - d ))s" ;;
+            flutter-app)
+              [ -d qa14_flutter ] || { flutter create --platforms ios --org dev.qa14 qa14_flutter >/dev/null; (cd qa14_flutter && flutter pub add url_launcher shared_preferences path_provider >/dev/null); src=created; }
+              d=$(date +%s); (cd qa14_flutter && flutter pub get >/dev/null); echo "QA14-T $P pub_get=$(( $(date +%s) - d ))s" ;;
+            rn-app)
+              [ -d QA14RN ] || { npx -y @react-native-community/cli@latest init QA14RN --skip-git-init --install-pods false --pm npm > "$RUNNER_TEMP/rn-init.log" 2>&1; src=created; }
+              d=$(date +%s); (cd QA14RN && npm install --no-audit --no-fund > "$RUNNER_TEMP/npm.log" 2>&1); echo "QA14-T $P npm_install=$(( $(date +%s) - d ))s"
+              d=$(date +%s); (cd QA14RN/ios && pod install > "$RUNNER_TEMP/pod.log" 2>&1); echo "QA14-T $P pod_install=$(( $(date +%s) - d ))s" ;;
+          esac
+          echo "DEPS_SECS=$(( $(date +%s) - s ))" >> "$GITHUB_ENV"
+          echo "SRC=$src" >> "$GITHUB_ENV"
+          echo "QA14-T $P sources=$src deps_total=$(( $(date +%s) - s ))s"
+      - name: build
+        run: |
+          cd "$GITHUB_WORKSPACE/ext"
+          s=$(date +%s)
+          sim='generic/platform=iOS Simulator'
+          case "$P" in
+            xcode-foodtruck) (cd foodtruck && xcodebuild -project "Food Truck.xcodeproj" -scheme "Food Truck" -destination "$sim" build > "$RUNNER_TEMP/build.log" 2>&1) ;;
+            swiftpm-swiftformat) (cd swiftformat && swift build --product swift-format > "$RUNNER_TEMP/build.log" 2>&1) ;;
+            cocoapods-sdwebimage) (cd sdwebimage && xcodebuild -workspace SDWebImage.xcworkspace -scheme "SDWebImage iOS Demo" -destination "$sim" build > "$RUNNER_TEMP/build.log" 2>&1) ;;
+            flutter-app) (cd qa14_flutter && flutter build ios --simulator --debug > "$RUNNER_TEMP/build.log" 2>&1) ;;
+            rn-app) (cd QA14RN/ios && xcodebuild -workspace QA14RN.xcworkspace -scheme QA14RN -configuration Debug -destination "$sim" build > "$RUNNER_TEMP/build.log" 2>&1) ;;
+          esac
+          b=$(( $(date +%s) - s ))
+          line="$P tag=${{ inputs.tag }} sources=$SRC deps=${DEPS_SECS}s build=${b}s job_total=$(( $(date +%s) - T0 ))s"
+          echo "QA14-S3-TIME $line"
+          echo "::notice title=QA14-S3-TIME $P::$line"
+      - name: QA14-S3 why (last step on purpose)
+        if: always()
+        run: |
+          why=""
+          for f in rn-init npm pod build; do
+            [ -f "$RUNNER_TEMP/$f.log" ] || continue
+            w=$(grep -E "error:|error |Error:|ERR!|failed|Failed|BUILD FAILED|\*\* BUILD|Unable to|Could not|No such|not found" "$RUNNER_TEMP/$f.log" | grep -v '^ *$' | tail -4 | tr '\n' '|' | cut -c1-500)
+            why="$why $f=[${w:-$(tail -2 "$RUNNER_TEMP/$f.log" | tr '\n' '|' | cut -c1-300)}]"
+          done
+          ls_ext=$(ls "$GITHUB_WORKSPACE/ext" 2>/dev/null | tr '\n' ',')
+          line="$P tag=${{ inputs.tag }} status=${{ job.status }} ext=[$ls_ext] node=$(node -v 2>/dev/null || echo none) pod=$(pod --version 2>/dev/null || echo none) why=[${why# }] runner=$RUNNER_NAME"
+          echo "QA14-S3-WHY $line"
+          echo "::notice title=QA14-S3-WHY $P::$line"
