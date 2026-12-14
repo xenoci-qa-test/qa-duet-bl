@@ -1,0 +1,28 @@
+name: qa14-bigrepo
+# A big repository on the sticky disk: full-history clone of firebase-ios-sdk the first time, fetch after.
+# Run twice (tag cold, then warm) and compare the times and the [xenoci] end lines.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "cold or warm"
+        required: false
+        default: "cold"
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  big:
+    runs-on: xenobox
+    timeout-minutes: 40
+    steps:
+      - name: clone or fetch, then a file walk
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/ext" && cd "$GITHUB_WORKSPACE/ext"
+          pre=$(du -sk . | cut -f1)
+          s=$(date +%s)
+          if [ -d fis/.git ]; then src=fetched; git -C fis fetch -q origin; else src=cloned; git clone -q https://github.com/firebase/firebase-ios-sdk fis; fi
+          g=$(( $(date +%s) - s ))
+          s=$(date +%s); n=$(git -C fis ls-files | wc -l | tr -d ' '); st=$(git -C fis status --porcelain | wc -l | tr -d ' '); w=$(( $(date +%s) - s ))
+          line="tag=${{ inputs.tag }} src=$src git_secs=$g files=$n dirty=$st status_secs=$w ws_before=${pre}KB ws_after=$(du -sk . | cut -f1)KB free=$(df -g / | awk 'NR==2{print $4}')GB runner=$RUNNER_NAME"
+          echo "QA14-BIG $line"; echo "::notice title=QA14-BIG::$line"
