@@ -1,0 +1,33 @@
+name: qa14-qcancel3
+on:
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  victim:
+    runs-on: xenobox
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Stay busy; the first job to start cancels the run while others still wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "QA14-QC victim=${{ matrix.n }} start=$(date +%s) runner=$RUNNER_NAME"
+          echo "::notice title=QA14-QC::victim=${{ matrix.n }} start=$(date +%s) runner=$RUNNER_NAME"
+          sleep 20
+          # only one job cancels: the one that finds no earlier cancel request
+          st=$(curl -sS "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" -H "Authorization: Bearer $GH_TOKEN" \
+            | python3 -c "import json,sys;print(' '.join(j['name'].split('(')[-1].rstrip(')')+'='+j['status'] for j in json.load(sys.stdin)['jobs']))")
+          echo "QA14-QC before_cancel victim=${{ matrix.n }} jobs=[$st]"
+          echo "::notice title=QA14-QC-BEFORE::victim=${{ matrix.n }} jobs=[$st]"
+          if true; then  # every job cancels; repeats are harmless
+            curl -sS -o /dev/null -w "QA14-QC cancel_http=%{http_code} at=$(date +%s)\n" -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+          fi
+          sleep 300
