@@ -1,0 +1,76 @@
+name: qa14-abort
+# S2: jobs that dirty their VM and then fail or time out (qa14-cancel.yml cancels its own run instead).
+# The next job (needs + always) checks it gets a clean VM right away. Compare billed seconds in runner_status
+# with the QA14-S2 epochs below.
+on:
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+defaults:
+  run:
+    shell: bash -eo pipefail {0}
+jobs:
+  dirty:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fail, timeout]
+    runs-on: xenobox
+    timeout-minutes: 2
+    steps:
+      - name: dirty the VM
+        id: d
+        run: |
+          s=$(date +%s)
+          uuid=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}')
+          side="$(dirname "$GITHUB_WORKSPACE")"
+          for p in "$HOME/qa14-dirty" /tmp/qa14-dirty /Users/Shared/qa14-dirty "$side/qa14-dirty" "$GITHUB_WORKSPACE/qa14-dirty" "$HOME/Library/Developer/Xcode/DerivedData/qa14-dirty"; do
+            mkdir -p "$(dirname "$p")"; echo "$GITHUB_RUN_ID ${{ matrix.mode }}" > "$p" || echo "QA14-S2 could not write $p"
+          done
+          defaults write com.qa14.dirty run "$GITHUB_RUN_ID"
+          nohup bash -c 'exec -a qa14-sleeper sleep 3600' >/dev/null 2>&1 &
+          dd if=/dev/zero of="$HOME/qa14-fill.bin" bs=1m count=2048 2>/dev/null
+          line="mode=${{ matrix.mode }} start_epoch=$s host=$(hostname -s) uuid=${uuid:0:8} runner=$RUNNER_NAME free_after_fill=$(df -g / | awk 'NR==2{print $4}')GB"
+          echo "QA14-S2-DIRTY $line"
+          echo "::notice title=QA14-S2-DIRTY::$line"
+      - name: end the way mode says
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "QA14-S2-ENDSTEP start=$(date +%s)"
+          case "${{ matrix.mode }}" in
+            fail) sleep 20; echo "QA14-S2 failing on purpose at $(date +%s)"; exit 1 ;;
+            timeout) echo "QA14-S2 sleeping past timeout-minutes: 2"; sleep 600 ;;
+            cancel)
+              sleep 20
+              echo "QA14-S2 cancelling own run at $(date +%s)"
+              curl -sS -o /dev/null -w "cancel_http=%{http_code}\n" -X POST \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+              sleep 600 ;;
+          esac
+      - name: always step after the end
+        if: always()
+        run: echo "QA14-S2-ALWAYS epoch=$(date +%s) status=${{ job.status }}"
+  next:
+    needs: dirty
+    if: always()
+    runs-on: xenobox
+    timeout-minutes: 5
+    steps:
+      - name: is this VM clean
+        run: |
+          now=$(date +%s)
+          boot=$(sysctl -n kern.boottime | sed -E 's/.*sec = ([0-9]+).*/\1/')
+          uuid=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}')
+          side="$(dirname "$GITHUB_WORKSPACE")"
+          found=""
+          for p in "$HOME/qa14-dirty" /tmp/qa14-dirty /Users/Shared/qa14-dirty "$side/qa14-dirty" "$GITHUB_WORKSPACE/qa14-dirty" "$HOME/Library/Developer/Xcode/DerivedData/qa14-dirty" "$HOME/qa14-fill.bin"; do
+            [ -e "$p" ] && found="$found $p"
+          done
+          pref=$(defaults read com.qa14.dirty run 2>/dev/null || echo none)
+          proc=$(pgrep -fl qa14-sleeper | head -1 || true)
+          line="dirty_result=${{ needs.dirty.result }} start_epoch=$now boot_age=$((now-boot))s host=$(hostname -s) uuid=${uuid:0:8} found=[${found# }] pref=$pref proc=[${proc:-none}] free=$(df -g / | awk 'NR==2{print $4}')GB runner=$RUNNER_NAME"
+          echo "QA14-S2-NEXT $line"
+          echo "::notice title=QA14-S2-NEXT::$line"
