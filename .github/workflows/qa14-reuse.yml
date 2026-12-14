@@ -1,0 +1,15 @@
+name: qa14-reuse
+on:
+  workflow_call:
+jobs:
+  inner:
+    runs-on: xenobox
+    steps:
+      - name: read markers from both earlier jobs
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14ch
+          a=no; [ -f "$D/a-$GITHUB_RUN_ID" ] && a=yes
+          b=no; [ -f "$D/b-$GITHUB_RUN_ID" ] && b=yes
+          echo "QA14-CH third run=$GITHUB_RUN_ID seen_first=$a seen_second=$b workflow=$GITHUB_WORKFLOW job=$GITHUB_JOB runner=$RUNNER_NAME"
+          echo "::notice::QA14-CH third seen_first=$a seen_second=$b"

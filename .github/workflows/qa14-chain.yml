@@ -1,0 +1,31 @@
+name: qa14-chain
+on:
+  workflow_dispatch:
+jobs:
+  first:
+    runs-on: xenobox
+    steps:
+      - name: write marker for the next job
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14ch
+          mkdir -p "$D"
+          echo "$GITHUB_RUN_ID" > "$D/a-$GITHUB_RUN_ID"
+          sync
+          echo "QA14-CH first run=$GITHUB_RUN_ID wrote=a-$GITHUB_RUN_ID end=$(date +%s) runner=$RUNNER_NAME"
+  second:
+    needs: first
+    runs-on: xenobox
+    steps:
+      - name: read marker from the first job
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14ch
+          seen=no; [ -f "$D/a-$GITHUB_RUN_ID" ] && seen=yes
+          echo "QA14-CH second run=$GITHUB_RUN_ID seen_first=$seen start=$(date +%s) files=[$(ls "$D" 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME"
+          echo "::notice::QA14-CH second seen_first=$seen"
+          echo "$GITHUB_RUN_ID" > "$D/b-$GITHUB_RUN_ID"
+          sync
+  third:
+    needs: second
+    uses: ./.github/workflows/qa14-reuse.yml
