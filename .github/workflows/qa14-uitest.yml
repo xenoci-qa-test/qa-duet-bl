@@ -1,0 +1,44 @@
+name: qa14-uitest
+# Same UI test as qa14-buildtest ui-test, but the reason it passed or failed is printed in the last step,
+# so it shows at the end of the log.
+on:
+  workflow_dispatch:
+jobs:
+  ui-test:
+    runs-on: xenobox
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: run the UI test and keep its log
+        id: t
+        continue-on-error: true
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c 'import json,sys
+          d=json.load(sys.stdin)["devices"]
+          for rt in sorted(d, reverse=True):
+              if "iOS" in rt:
+                  for x in d[rt]:
+                      if x["name"].startswith("iPhone"):
+                          print(x["udid"]); sys.exit()')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          s=$(date +%s)
+          set +e
+          xcodebuild test -project apps/openin-ios/OpenInQA.xcodeproj -scheme OpenInQA \
+            -destination "id=$udid" -resultBundlePath "$RUNNER_TEMP/qa14ui.xcresult" > "$RUNNER_TEMP/ui.log" 2>&1
+          rc=$?
+          set -e
+          echo "UI_RC=$rc" >> "$GITHUB_ENV"
+          echo "UI_SECS=$(( $(date +%s) - s ))" >> "$GITHUB_ENV"
+          exit $rc
+      - name: QA14-UI result (last step on purpose)
+        if: always()
+        run: |
+          xc=$(xcodebuild -version | head -1 | tr ' ' '_')
+          why=$(grep -E "error:|Failing tests:|failed -|\*\* TEST|Testing failed|timed out|Unable to|Could not" "$RUNNER_TEMP/ui.log" 2>/dev/null | grep -v '^ *$' | tail -6 | tr '\n' '|' | cut -c1-900)
+          line="rc=${UI_RC:-none} secs=${UI_SECS:-0} udid=${UDID:0:8} xcode=$xc why=[$why] runner=$RUNNER_NAME"
+          echo "QA14-UI $line"
+          echo "::notice title=QA14-UI::$line"
+          [ "${UI_RC:-1}" = "0" ]

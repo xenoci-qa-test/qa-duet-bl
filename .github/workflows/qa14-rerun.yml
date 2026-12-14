@@ -1,0 +1,30 @@
+name: qa14-rerun
+# Re-run check: attempt 1 fails on purpose after leaving a marker; "Re-run failed jobs" (attempt 2) should pass
+# on a clean VM. If it is dispatched again instead of re-run, it fails again with attempt=1.
+on:
+  workflow_dispatch:
+jobs:
+  flaky:
+    runs-on: xenobox
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - name: look and leave a marker
+        run: |
+          found=$(ls "$HOME"/qa14-rerun-* /tmp/qa14-rerun-* 2>/dev/null | tr '\n' ' ' || true)
+          echo "FOUND=[${found% }]" >> "$GITHUB_ENV"
+          touch "$HOME/qa14-rerun-a$GITHUB_RUN_ATTEMPT" "/tmp/qa14-rerun-a$GITHUB_RUN_ATTEMPT"
+          echo "T_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: fail on the first attempt only
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then sleep 15; echo "failing attempt 1 on purpose"; exit 1; fi
+          sleep 15
+      - name: QA14-RERUN result (last step on purpose)
+        if: always()
+        run: |
+          uuid=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/{print $4}')
+          line="run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT status=${{ job.status }} found=$FOUND t_start=$T_START t_end=$(date +%s) uuid=${uuid:0:8} runner=$RUNNER_NAME"
+          echo "QA14-RERUN $line"
+          echo "::notice title=QA14-RERUN::$line"
