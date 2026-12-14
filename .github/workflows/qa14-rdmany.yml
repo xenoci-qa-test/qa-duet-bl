@@ -1,0 +1,42 @@
+name: qa14-rdmany
+on:
+  workflow_dispatch:
+jobs:
+  manyfiles:
+    runs-on: xenobox
+    steps:
+      - name: check previous small files
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14m
+          mkdir -p "$D"
+          t0=$(date +%s)
+          n=$(find "$D" -type f | wc -l | tr -d ' ')
+          t1=$(date +%s)
+          echo "PREV_COUNT=$n" >> "$GITHUB_ENV"
+          echo "PREV_FROM=$(cat "$D/run.txt" 2>/dev/null)" >> "$GITHUB_ENV"
+          echo "FIND_S=$((t1-t0))" >> "$GITHUB_ENV"
+          echo "BIG_BEFORE=$(ls -l /Users/admin/.xenoci-disk/qa14b/big.bin 2>/dev/null | awk '{print $5}')" >> "$GITHUB_ENV"
+          echo "FREE_BEFORE=$(df -k "$D" | awk 'NR==2{print $4}')" >> "$GITHUB_ENV"
+      - name: remove the 5 GB file and write 100000 small files
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14m
+          rm -f /Users/admin/.xenoci-disk/qa14b/big.bin
+          rm -rf "$D/tree"
+          t0=$(date +%s)
+          for i in $(seq 0 99); do
+            mkdir -p "$D/tree/d$i"
+            for j in $(seq 0 999); do printf '%s-%s\n' "$i" "$j" > "$D/tree/d$i/f$j.txt"; done
+          done
+          sync
+          t1=$(date +%s)
+          echo "$GITHUB_RUN_ID" > "$D/run.txt"
+          echo "WRITE_S=$((t1-t0))" >> "$GITHUB_ENV"
+          echo "FREE_AFTER=$(df -k "$D" | awk 'NR==2{print $4}')" >> "$GITHUB_ENV"
+      - name: verdict
+        if: always()
+        shell: bash {0}
+        run: |
+          echo "QA14-RDM run=$GITHUB_RUN_ID prev_from=$PREV_FROM prev_count=$PREV_COUNT find_s=$FIND_S write_s=$WRITE_S big_before=$BIG_BEFORE free_before_kb=$FREE_BEFORE free_after_kb=$FREE_AFTER runner=$RUNNER_NAME"
+          echo "::notice::QA14-RDM run=$GITHUB_RUN_ID prev_from=$PREV_FROM prev_count=$PREV_COUNT find_s=$FIND_S write_s=$WRITE_S"
