@@ -1,0 +1,42 @@
+name: qa14-rdmeta
+on:
+  workflow_dispatch:
+jobs:
+  meta:
+    runs-on: xenobox
+    steps:
+      - name: check what the previous run left, then write a fresh set
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14t
+          r() { [ -e "$D/$1" ] || [ -L "$D/$1" ] && echo yes || echo no; }
+          if [ -f "$D/run" ]; then
+            PREV=$(cat "$D/run")
+            MODE=$(stat -f %Lp "$D/exec.sh" 2>/dev/null)
+            LINK=$(readlink "$D/link" 2>/dev/null)
+            INO_A=$(stat -f %i "$D/hard_a" 2>/dev/null); INO_B=$(stat -f %i "$D/hard_b" 2>/dev/null)
+            [ -n "$INO_A" ] && [ "$INO_A" = "$INO_B" ] && HARD=same || HARD=diff
+            XATTR=$(xattr -p com.qa14.tag "$D/tagged" 2>/dev/null || echo none)
+            MTIME=$(stat -f %m "$D/old" 2>/dev/null)
+            FIFO=$([ -p "$D/pipe" ] && echo yes || echo no)
+            NFD=$(ls "$D" | grep -c "$(printf '\xe1\x84\x92\xe1\x85\xa1\xe1\x86\xab')" )
+            CASE=$(r case.txt)
+            EMPTYDIR=$(r emptydir)
+            echo "QA14-RDT check prev=$PREV mode=$MODE link=$LINK hard=$HARD xattr=$XATTR mtime=$MTIME fifo=$FIFO nfd_count=$NFD case_lookup=$CASE emptydir=$EMPTYDIR"
+          else
+            echo "QA14-RDT check prev=none"
+          fi
+          rm -rf "$D"; mkdir -p "$D"
+          echo "$GITHUB_RUN_ID" > "$D/run"
+          printf '#!/bin/sh\necho hi\n' > "$D/exec.sh"; chmod 755 "$D/exec.sh"
+          ln -s exec.sh "$D/link"
+          echo h > "$D/hard_a"; ln "$D/hard_a" "$D/hard_b"
+          echo t > "$D/tagged"; xattr -w com.qa14.tag "v-$GITHUB_RUN_ID" "$D/tagged"
+          echo o > "$D/old"; touch -t 200101020304.05 "$D/old"
+          mkfifo "$D/pipe"
+          touch "$D/$(printf '\xe1\x84\x92\xe1\x85\xa1\xe1\x86\xab').txt"
+          echo C > "$D/Case.txt"
+          mkdir "$D/emptydir"
+          sync
+          echo "QA14-RDT wrote run=$GITHUB_RUN_ID mtime_old=$(stat -f %m "$D/old") case_lookup_now=$([ -e "$D/case.txt" ] && echo yes || echo no) runner=$RUNNER_NAME"
+          echo "::notice::QA14-RDT run=$GITHUB_RUN_ID done"
