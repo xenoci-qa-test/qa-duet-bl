@@ -1,0 +1,39 @@
+name: qa14-rdcancel
+on:
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  selfcancel:
+    runs-on: xenobox
+    steps:
+      - name: read previous markers
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14c
+          mkdir -p "$D"
+          echo "PREV=$(ls "$D" 2>/dev/null | tr '\n' ' ')" >> "$GITHUB_ENV"
+          echo "T_START=$(date +%s)" >> "$GITHUB_ENV"
+      - name: write marker then cancel own run
+        shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14c
+          echo "$GITHUB_RUN_ID" > "$D/m-$GITHUB_RUN_ID"
+          sync
+          sleep 10
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel")
+          echo "CANCEL_HTTP=$code" >> "$GITHUB_ENV"
+          echo "QA14-RDC cancel_http=$code at=$(date +%s)"
+          sleep 120
+      - name: verdict
+        if: always()
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14c
+          echo "QA14-RDC run=$GITHUB_RUN_ID t_start=$T_START t_end=$(date +%s) prev=[$PREV] now=[$(ls "$D" 2>/dev/null | tr '\n' ' ')] cancel_http=$CANCEL_HTTP runner=$RUNNER_NAME"
+          echo "::notice::QA14-RDC run=$GITHUB_RUN_ID prev=[$PREV] runner=$RUNNER_NAME"
