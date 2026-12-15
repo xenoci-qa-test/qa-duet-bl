@@ -1,0 +1,20 @@
+name: qa14-canary
+on:
+  workflow_dispatch:
+jobs:
+  canary:
+    runs-on: xenobox
+    steps:
+      - name: count runs on the repository disk
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14c
+          mkdir -p "$D"
+          PREV=$(cat "$D/count" 2>/dev/null || echo 0)
+          LAST=$(cat "$D/last" 2>/dev/null || echo none)
+          NOW=$((PREV+1))
+          echo "$NOW" > "$D/count"; echo "$GITHUB_RUN_ID" > "$D/last"
+          dd if=/dev/urandom of="$D/pad-$NOW.bin" bs=1m count=200 2>/dev/null
+          sync
+          echo "QA14-CAN prev=$PREV now=$NOW last_run=$LAST pads=$(ls $D | grep -c '^pad-') top=[$(ls /Users/admin/.xenoci-disk | tr '\n' ' ')] runner=$RUNNER_NAME"
+          echo "::notice::QA14-CAN prev=$PREV now=$NOW"
