@@ -5,16 +5,15 @@ jobs:
     runs-on: xenobox-macos-latest
     timeout-minutes: 5
     steps:
-      - name: where is the sticky disk
+      - name: did the last run leave anything
         shell: bash {0}
         run: |
-          cd "$GITHUB_WORKSPACE" 2>/dev/null || mkdir -p "$GITHUB_WORKSPACE"
-          prev_ws=$(cat "$GITHUB_WORKSPACE/.qa15-marker" 2>/dev/null || echo none)
-          prev_up=$(cat "$GITHUB_WORKSPACE/../.qa15-marker" 2>/dev/null || echo none)
-          files=$(ls -A "$GITHUB_WORKSPACE" 2>/dev/null | head -5 | tr '\n' ',')
-          mnt=$(mount | grep -viE ' / |devfs|map |/System/Volumes' | cut -c1-90 | tr '\n' ';')
-          me="run=${{ github.run_id }} at=$(date -u +%H:%M:%S)"
-          echo "$me" > "$GITHUB_WORKSPACE/.qa15-marker"; echo "$me" > "$GITHUB_WORKSPACE/../.qa15-marker"
-          echo "QA15-PROBE mounts=[$mnt]"
-          echo "QA15-PROBE ws=$GITHUB_WORKSPACE ws_files=[$files] uptime=[$(uptime | cut -c1-25)]"
-          echo "QA15-PROBE prev_in_ws=[$prev_ws] prev_above_ws=[$prev_up] runner=$RUNNER_NAME"
+          D=/Users/admin/.xenoci-disk
+          pd=$(cat "$D/qa15-marker" 2>/dev/null || echo none)
+          pw=$(cat "$GITHUB_WORKSPACE/.qa15-marker" 2>/dev/null || echo none)
+          pu=$(cat "$GITHUB_WORKSPACE/../.qa15-marker" 2>/dev/null || echo none)
+          me="run=${{ github.run_id }}@$(date -u +%H:%M:%S)"
+          mkdir -p "$GITHUB_WORKSPACE"; echo "$me" > "$GITHUB_WORKSPACE/.qa15-marker"; echo "$me" > "$GITHUB_WORKSPACE/../.qa15-marker"
+          echo "$me" > "$D/qa15-marker" 2>/dev/null; dw=$?
+          echo "QA15-P disk=[$pd] ws=[$pw] above=[$pu] disk_write_rc=$dw"
+          echo "QA15-P wsdir=$GITHUB_WORKSPACE disk_ls=[$(ls -A $D 2>&1 | head -6 | tr '\n' ',')]"
