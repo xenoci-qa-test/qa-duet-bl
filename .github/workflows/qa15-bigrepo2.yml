@@ -1,0 +1,21 @@
+name: qa15-bigrepo2
+on: workflow_dispatch
+jobs:
+  big2:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: is the full clone really full
+        shell: bash {0}
+        run: |
+          W=$(mktemp -d); cd "$W"
+          ins=$(git config --global --get-regexp 'url\..*insteadof' 2>/dev/null | tr '\n' ' ' | cut -c1-200)
+          t0=$(date +%s); git clone -q https://github.com/firebase/firebase-ios-sdk.git full; a=$?; t1=$(date +%s)
+          cd full
+          alt=$(cat .git/objects/info/alternates 2>/dev/null | tr '\n' ' ')
+          shal=$(git rev-parse --is-shallow-repository); cnt=$(git rev-list --count HEAD 2>&1 | tail -1)
+          rem=$(git remote get-url origin); co=$(git count-objects -vH | tr '\n' ' ')
+          fsck=$(timeout 300 git fsck --connectivity-only >/dev/null 2>&1; echo $?)
+          echo "::notice::QA15-BIG2 rc=$a secs=$((t1-t0)) shallow=$shal commits=$cnt origin=[$rem] alternates=[$alt] insteadof=[$ins] fsck_rc=$fsck runner=$RUNNER_NAME"
+          echo "::notice::QA15-BIG2 objects=[$co]"
+          cd /; rm -rf "$W"
