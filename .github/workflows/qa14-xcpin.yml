@@ -1,0 +1,22 @@
+name: qa14-xcpin
+on: workflow_dispatch
+jobs:
+  pin:
+    runs-on: xenobox
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: pin Xcode 27.1 and 26.4
+        shell: bash {0}
+        run: |
+          cpu=$(sysctl -n machdep.cpu.brand_string | sed 's/Apple //;s/ (Virtual)//')
+          for v in 27.1 26.4; do
+            app=/Applications/Xcode_$v.app
+            kind=$( [ -L "$app" ] && echo "link->$(readlink "$app")" || ([ -d "$app" ] && echo dir || echo none) )
+            plist=$(defaults read "$app/Contents/Info" CFBundleShortVersionString 2>&1 | head -1)
+            real=$(DEVELOPER_DIR=$app/Contents/Developer xcodebuild -version 2>&1 | tr '\n' ' ' | cut -c1-60)
+            echo "::notice::QA14-XCPIN n=${{ matrix.n }} cpu=$cpu want=$v kind=[$kind] plist=[$plist] xcodebuild=[$real]"
+          done
+          echo "QA14-XCPIN default=[$(xcode-select -p)] runner=$RUNNER_NAME"
