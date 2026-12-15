@@ -1,0 +1,32 @@
+name: qa17-main
+on: workflow_dispatch
+jobs:
+  race:
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: write own marker on the sticky disk
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk; mkdir -p "$D/qa17"
+          seen=$(ls "$D/qa17" 2>/dev/null | tr '\n' ',')
+          echo "run=${{ github.run_id }} n=${{ matrix.n }}" > "$D/qa17/r${{ github.run_id }}-n${{ matrix.n }}"
+          sleep 20
+          echo "QA17-RACE n=${{ matrix.n }} seen_before=[$seen] now=[$(ls $D/qa17 | tr '\n' ',')]"
+  fail-test:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: swift test with one failing test
+        shell: bash {0}
+        run: |
+          W=$(mktemp -d); cd "$W"; mkdir -p Sources/QA Tests/QATests
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "QA", targets: [.target(name: "QA"), .testTarget(name: "QATests", dependencies: ["QA"])])\n' > Package.swift
+          echo 'public func sum(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/QA/QA.swift
+          printf 'import XCTest\n@testable import QA\nfinal class QATests: XCTestCase {\n  func testSumOK() { XCTAssertEqual(sum(2, 3), 5) }\n  func testSumBroken() { XCTAssertEqual(sum(1, 1), 3, "qa17 fails on purpose") }\n}\n' > Tests/QATests/QATests.swift
+          swift test > t.log 2>&1; rc=$?
+          echo "QA17-FAIL rc=$rc [$(grep -oE 'Executed [0-9]+ tests?, with [0-9]+ failures?' t.log | tail -1)]"
+          exit $rc
