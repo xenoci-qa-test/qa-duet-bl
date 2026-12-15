@@ -1,0 +1,39 @@
+name: qa15-cancel
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+jobs:
+  long:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: sleep 5 minutes, log every 10 s
+        shell: bash {0}
+        run: |
+          trap 'echo "::notice::QA15-CANCEL got signal at $(date -u +%H:%M:%S)"; exit 143' TERM INT
+          echo "QA15-CANCEL start $(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+          for i in $(seq 1 30); do echo "tick $i $(date -u +%H:%M:%S)"; sleep 10; done
+          echo "::warning::QA15-CANCEL was never cancelled"
+      - name: cleanup step
+        if: always()
+        shell: bash {0}
+        run: echo "::notice::QA15-CANCEL always-step ran after cancel at $(date -u +%H:%M:%S)"
+  canceller:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: cancel this run once long is running
+        shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R=${{ github.repository }}; ID=${{ github.run_id }}
+          for i in $(seq 1 30); do
+            st=$(gh api repos/$R/actions/runs/$ID/jobs --jq '.jobs[] | select(.name=="long") | .status')
+            [ "$st" = in_progress ] && break; sleep 5
+          done
+          sleep 20
+          echo "QA15-CANCEL cancelling at $(date -u +%H:%M:%S), long was [$st]"
+          gh api -X POST repos/$R/actions/runs/$ID/cancel && echo sent
+          sleep 60
