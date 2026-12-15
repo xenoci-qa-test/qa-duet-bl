@@ -1,0 +1,25 @@
+name: qa14-sims
+on: workflow_dispatch
+jobs:
+  sims:
+    runs-on: xenobox
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - name: simulators on this Mac
+        shell: bash {0}
+        run: |
+          cpu=$(sysctl -n machdep.cpu.brand_string); mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+          rts=$(xcrun simctl list runtimes 2>&1 | grep -E '^(iOS|watchOS|tvOS|visionOS)' | sed 's/ (.*//' | tr '\n' ',')
+          ndev=$(xcrun simctl list devices available 2>/dev/null | grep -c '(')
+          udid=$(xcrun simctl list devices available 2>/dev/null | grep -m1 -E 'iPhone [0-9]+ \(' | grep -oE '[0-9A-F-]{36}')
+          t0=$(python3 -c 'import time;print(time.time())')
+          xcrun simctl bootstatus "$udid" -b >/tmp/boot.log 2>&1; rc=$?
+          secs=$(python3 -c "import time;print(round(time.time()-$t0,1))")
+          name=$(xcrun simctl list devices | grep "$udid" | sed 's/ (.*//;s/^ *//')
+          echo "QA14-SIM n=${{ matrix.n }} cpu=[$cpu] mem_gb=$mem runtimes=[$rts] devices=$ndev booted=[$name] boot_rc=$rc boot_s=$secs runner=$RUNNER_NAME"
+          echo "::notice::QA14-SIM n=${{ matrix.n }} cpu=[$cpu] boot_rc=$rc boot_s=$secs runtimes=[$rts]"
+          xcrun simctl shutdown "$udid" 2>/dev/null; exit $rc
