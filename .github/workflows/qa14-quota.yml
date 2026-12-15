@@ -1,0 +1,33 @@
+name: qa14-quota
+on:
+  workflow_dispatch:
+jobs:
+  quota:
+    runs-on: xenobox
+    timeout-minutes: 25
+    steps:
+      - name: over the 25 GB repository disk limit
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14q
+          mkdir -p "$D"
+          echo "QA14-Q mount df: $(df -k /Users/admin/.xenoci-disk | awk 'NR==2{print "size_kb="$2" used_kb="$3" free_kb="$4}')"
+          echo "QA14-Q du_before_kb=$(du -sk /Users/admin/.xenoci-disk 2>/dev/null | cut -f1)"
+          if [ -f "$D/marker" ]; then
+            N=$(ls "$D" | grep -c '^g')
+            echo "QA14-Q cleanup prev=$(cat "$D/marker") files_kept=$N"
+            rm -rf "$D"; sync
+            echo "QA14-Q cleaned du_after_kb=$(du -sk /Users/admin/.xenoci-disk 2>/dev/null | cut -f1)"
+            echo "::notice::QA14-Q cleanup prev_files=$N"
+            exit 0
+          fi
+          dd if=/dev/urandom of="$RUNNER_TEMP/r1g.bin" bs=1m count=1024 2>/dev/null
+          t0=$(date +%s); ok=0; err=""
+          for i in $(seq 1 26); do
+            if cp "$RUNNER_TEMP/r1g.bin" "$D/g$i.bin" 2>"$RUNNER_TEMP/dd.err"; then ok=$i
+            else err=$(tail -1 "$RUNNER_TEMP/dd.err"); break; fi
+          done
+          sync
+          echo "$GITHUB_RUN_ID" > "$D/marker"
+          echo "QA14-Q wrote_gb=$ok secs=$(( $(date +%s) - t0 )) err=[$err] du_kb=$(du -sk /Users/admin/.xenoci-disk | cut -f1)"
+          echo "::notice::QA14-Q wrote_gb=$ok err=[$err]"
