@@ -1,0 +1,28 @@
+name: qa14-failfast
+on:
+  workflow_dispatch:
+jobs:
+  leg:
+    runs-on: xenobox
+    strategy:
+      fail-fast: true
+      matrix:
+        name: [boom, s1, s2, s3]
+    steps:
+      - name: work
+        run: |
+          t0=$(date +%s)
+          echo "QA14-FF start leg=${{ matrix.name }} t=$t0 runner=$RUNNER_NAME"
+          if [ "${{ matrix.name }}" = boom ]; then
+            sleep 25
+            echo "QA14-FF boom failing t=$(date +%s)"
+            exit 3
+          fi
+          for i in $(seq 1 18); do sleep 10; echo "QA14-FF leg=${{ matrix.name }} alive t=$(date +%s)"; done
+          echo "QA14-FF leg=${{ matrix.name }} finished (fail-fast did not cancel me) t=$(date +%s)"
+      - name: on cancel
+        if: cancelled()
+        run: echo "QA14-FF leg=${{ matrix.name }} cancelled-step ran t=$(date +%s) runner=$RUNNER_NAME"
+      - name: on failure
+        if: failure()
+        run: echo "QA14-FF leg=${{ matrix.name }} failure-step ran t=$(date +%s)"
