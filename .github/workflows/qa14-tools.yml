@@ -1,0 +1,22 @@
+name: qa14-tools
+on: workflow_dispatch
+jobs:
+  tools:
+    runs-on: xenobox
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: tool versions on this Mac
+        shell: bash {0}
+        run: |
+          v() { "$@" 2>&1 | head -1 | tr -d '\n' | cut -c1-40; }
+          cpu=$(sysctl -n machdep.cpu.brand_string | sed 's/Apple //;s/ (Virtual)//'); mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+          xcs=$(ls -d /Applications/Xcode*.app 2>/dev/null | sed 's#/Applications/##;s#\.app##' | tr '\n' ',')
+          ios=$(xcrun simctl list runtimes 2>/dev/null | grep -c '^iOS')
+          rosetta=$(arch -x86_64 /usr/bin/true 2>/dev/null && echo yes || echo no)
+          line="cpu=$cpu/$mem xcodes=[$xcs] ios_rt=$ios rosetta=$rosetta node=[$(v node -v)] ruby=[$(v ruby -v | cut -d' ' -f2)] pod=[$(v pod --version)] fastlane=[$(fastlane --version 2>/dev/null | grep -o 'fastlane [0-9.]*' | head -1)] brew=[$(v brew --version)] python=[$(v python3 -V)] java=[$(v java -version)] gh=[$(v gh --version)] swiftlint=[$(v swiftlint version)] macos=$(sw_vers -productVersion) image=[$(cat /etc/xenoci-image 2>/dev/null || cat /Users/admin/.xenoci-image 2>/dev/null || echo none)]"
+          echo "QA14-TOOLS n=${{ matrix.n }} $line runner=$RUNNER_NAME"
+          echo "::notice::QA14-TOOLS n=${{ matrix.n }} $line"
