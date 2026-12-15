@@ -1,0 +1,20 @@
+name: qa16-rerunall
+on:
+  workflow_run:
+    workflows: [qa16-main]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  rerun:
+    if: github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: re-run ALL jobs of qa16-main
+        shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=${{ github.event.workflow_run.id }}
+          gh api -X POST repos/${{ github.repository }}/actions/runs/$ID/rerun && echo "QA16-RERUNALL asked full re-run of $ID (was ${{ github.event.workflow_run.conclusion }})"
