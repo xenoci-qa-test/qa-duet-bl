@@ -29,7 +29,12 @@ jobs:
           SWIFT
           cd "$P"
           s=$(date +%s)
-          xcodebuild test -scheme Lib -destination 'platform=macOS' \
+          SCHEME=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys
+          d=json.load(sys.stdin); w=d.get("workspace") or d.get("project") or {}
+          s=w.get("schemes",[]); p=[x for x in s if x.endswith("-Package")]
+          print((p or s or ["none"])[0])')
+          echo "schemes picked: $SCHEME"
+          xcodebuild test -scheme "$SCHEME" -destination 'platform=macOS' \
             -resultBundlePath "$RUNNER_TEMP/qa14xc.xcresult" > "$RUNNER_TEMP/xc.log" 2>&1
           rc=$?
           secs=$(( $(date +%s) - s ))
@@ -38,7 +43,7 @@ jobs:
           try:
               d=json.load(sys.stdin); print("passed=%s failed=%s skipped=%s" % (d.get("passedTests"), d.get("failedTests"), d.get("skippedTests")))
           except Exception as e: print("summary_error=%s" % type(e).__name__)')
-          line="rc=$rc secs=$secs $summary xcresult=$([ -d "$RUNNER_TEMP/qa14xc.xcresult" ] && echo yes || echo no) xcode=$(xcodebuild -version | head -1 | tr ' ' '_') runner=$RUNNER_NAME"
+          line="rc=$rc secs=$secs scheme=$SCHEME $summary xcresult=$([ -d "$RUNNER_TEMP/qa14xc.xcresult" ] && echo yes || echo no) xcode=$(xcodebuild -version | head -1 | tr ' ' '_') runner=$RUNNER_NAME"
           echo "QA14-XCC $line"
           echo "::notice title=QA14-XCC::$line"
           exit $rc
