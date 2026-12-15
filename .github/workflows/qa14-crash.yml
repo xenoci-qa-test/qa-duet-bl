@@ -1,0 +1,61 @@
+name: qa14-crash
+on:
+  workflow_dispatch:
+jobs:
+  crash:
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - name: count crash reports left before this job
+        shell: bash {0}
+        run: |
+          R="$HOME/Library/Logs/DiagnosticReports"
+          echo "BEFORE_IPS=$(ls "$R" 2>/dev/null | grep -c . )" >> "$GITHUB_ENV"
+          echo "before: $(ls "$R" 2>/dev/null | head -5 | tr '\n' ' ')"
+      - name: build a tiny package whose tests pass, fail and crash
+        id: t
+        continue-on-error: true
+        shell: bash {0}
+        run: |
+          P="$RUNNER_TEMP/crashpkg"; rm -rf "$P"; mkdir -p "$P/Sources/Lib" "$P/Tests/LibTests"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Lib", targets: [
+            .target(name: "Lib"),
+            .testTarget(name: "LibTests", dependencies: ["Lib"])])
+          SWIFT
+          echo 'public func answer() -> Int { 42 }' > "$P/Sources/Lib/Lib.swift"
+          cat > "$P/Tests/LibTests/LibTests.swift" <<'SWIFT'
+          import XCTest
+          @testable import Lib
+          final class LibTests: XCTestCase {
+            func testA_pass() { XCTAssertEqual(answer(), 42) }
+            func testB_fail() { XCTAssertEqual(answer(), 41, "QA14 deliberate assertion failure") }
+            func testC_crash() { let a: [Int] = []; _ = a[3] }
+          }
+          SWIFT
+          cd "$P"
+          s=$(date +%s)
+          swift test > "$RUNNER_TEMP/test.log" 2>&1
+          rc=$?
+          echo "TEST_RC=$rc" >> "$GITHUB_ENV"
+          echo "TEST_SECS=$(( $(date +%s) - s ))" >> "$GITHUB_ENV"
+          tail -25 "$RUNNER_TEMP/test.log"
+          exit $rc
+      - name: QA14-CRASH result (last step on purpose, fails the job on purpose)
+        if: always()
+        shell: bash {0}
+        run: |
+          sleep 5
+          R="$HOME/Library/Logs/DiagnosticReports"
+          AFTER=$(ls "$R" 2>/dev/null | grep -c . )
+          NEW=$(ls -t "$R" 2>/dev/null | head -3 | tr '\n' ',')
+          L="$RUNNER_TEMP/test.log"
+          PASS=$(grep -c "testA_pass\]' passed" "$L")
+          FAIL=$(grep -c "QA14 deliberate assertion failure" "$L")
+          CRASH=$(grep -E -c "Index out of range|signal|crashed|Fatal error" "$L")
+          line="rc=${TEST_RC:-none} secs=${TEST_SECS:-0} pass_seen=$PASS fail_seen=$FAIL crash_lines=$CRASH ips_before=${BEFORE_IPS:-?} ips_after=$AFTER newest=[$NEW] swift=$(swift --version 2>&1 | head -1 | tr ' ' '_' | cut -c1-60) runner=$RUNNER_NAME"
+          echo "QA14-CRASH $line"
+          echo "::notice title=QA14-CRASH::$line"
+          exit 1
