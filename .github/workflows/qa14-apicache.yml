@@ -1,0 +1,23 @@
+name: qa14-apicache
+on: workflow_dispatch
+jobs:
+  api:
+    runs-on: xenobox
+    timeout-minutes: 5
+    steps:
+      - name: ask GitHub the same thing several times
+        shell: bash {0}
+        run: |
+          get() { # label, extra curl args
+            l=$1; shift
+            h=$(curl -sS -D - -o /tmp/body --max-time 10 "$@" https://api.github.com/zen 2>&1)
+            d=$(echo "$h" | awk -F': ' 'tolower($1)=="date"{print $2}' | tr -d '\r')
+            id=$(echo "$h" | awk -F': ' 'tolower($1)=="x-github-request-id"{print $2}' | tr -d '\r')
+            echo "QA14-API $l now=[$(date -u '+%H:%M:%S')] date=[$d] id=[$id] body=[$(head -c 60 /tmp/body)]"
+          }
+          get first
+          sleep 3; get again
+          sleep 3; get nocache -H "Cache-Control: no-cache"
+          get direct --noproxy '*'
+          t=$(python3 -c "import time;print(time.time_ns())"); get unique -G -d "qa14=$t"
+          echo "::notice::QA14-API done runner=$RUNNER_NAME"
