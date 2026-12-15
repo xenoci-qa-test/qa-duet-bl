@@ -1,0 +1,30 @@
+name: qa14-oom
+on: workflow_dispatch
+jobs:
+  oom:
+    runs-on: xenobox
+    timeout-minutes: 8
+    steps:
+      - name: memory before
+        shell: bash
+        run: |
+          echo "QA14-OOM mem_bytes=$(sysctl -n hw.memsize) swap=[$(sysctl -n vm.swapusage)] runner=$RUNNER_NAME"
+      - name: use more memory than the Mac has
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import time, subprocess
+          chunks = []
+          t0 = time.time()
+          for i in range(1, 25):
+              chunks.append(bytearray(b'x' * (1 << 30)))
+              sw = subprocess.run(['sysctl','-n','vm.swapusage'],capture_output=True,text=True).stdout.strip()
+              print(f"QA14-OOM held_gb={i} secs={time.time()-t0:.0f} swap=[{sw}]", flush=True)
+              if time.time() - t0 > 300:
+                  print("QA14-OOM stopping at 300s", flush=True); break
+          PY
+          echo "QA14-OOM python rc=$?"
+      - name: after
+        if: always()
+        shell: bash
+        run: echo "QA14-OOM after-step ran swap=[$(sysctl -n vm.swapusage)] t=$(date +%s)"
