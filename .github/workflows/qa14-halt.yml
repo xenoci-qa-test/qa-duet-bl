@@ -1,0 +1,21 @@
+name: qa14-halt
+on: workflow_dispatch
+jobs:
+  halt:
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - name: write marker then power off the Mac
+        shell: bash
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14x; mkdir -p "$D"
+          echo "$GITHUB_RUN_ID" > "$D/m-$GITHUB_RUN_ID"; sync
+          echo "QA14-HALT wrote marker, powering off t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 2
+          sudo -n shutdown -h now || echo "QA14-HALT shutdown refused rc=$?"
+          sleep 120
+          echo "QA14-HALT still alive after shutdown t=$(date +%s)"
+      - name: after
+        if: always()
+        shell: bash
+        run: echo "QA14-HALT after-step ran t=$(date +%s)"
