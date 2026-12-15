@@ -1,0 +1,58 @@
+name: qa16-main
+on: workflow_dispatch
+concurrency:
+  group: qa16-main
+  cancel-in-progress: true
+jobs:
+  ios-test:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: swift package tested on an iOS simulator
+        shell: bash {0}
+        run: |
+          W=$(mktemp -d); cd "$W"; mkdir -p Sources/QA Tests/QATests
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "QA", platforms: [.iOS(.v16)], targets: [.target(name: "QA"), .testTarget(name: "QATests", dependencies: ["QA"])])\n' > Package.swift
+          echo 'public func sum(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/QA/QA.swift
+          printf 'import XCTest\n@testable import QA\nfinal class QATests: XCTestCase {\n  func testSum() { XCTAssertEqual(sum(2, 3), 5) }\n  func testFails() { XCTAssertEqual(sum(1, 1), 3, "fails on purpose") }\n}\n' > Tests/QATests/QATests.swift
+          t0=$(date +%s); swift test > s.log 2>&1; s=$?; t1=$(date +%s)
+          xcodebuild test -scheme QA -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath "$W/r.xcresult" > x.log 2>&1; x=$?; t2=$(date +%s)
+          sl=$(grep -oE 'Executed [0-9]+ tests?, with [0-9]+ failures?' s.log | tail -1)
+          xl=$(grep -oE 'Executed [0-9]+ tests?, with [0-9]+ failures?|TEST (SUCCEEDED|FAILED)|Unable to find a destination[^.]*' x.log | tail -2 | tr '\n' ' ')
+          echo "QA16-TEST swift_rc=$s swift_s=$((t1-t0)) [$sl] ios_rc=$x ios_s=$((t2-t1)) [$xl] runner=$RUNNER_NAME"
+  segv:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: crash with SIGSEGV
+        continue-on-error: true
+        shell: bash {0}
+        run: |
+          printf 'int main(){int *p=0; return *p;}\n' > c.c; clang -o c c.c 2>/dev/null; ./c; echo "QA16-SEGV rc=$?"; exit 139
+      - name: report
+        shell: bash {0}
+        run: echo "QA16-SEGV continued after crash, runner=$RUNNER_NAME"
+  timeout:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - name: run past the 1 minute limit
+        shell: bash {0}
+        run: |
+          echo "QA16-TIMEOUT start $(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+          sleep 150
+          echo "QA16-TIMEOUT should not print"
+  sticky:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: what of the saved disk is wired in
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk
+          prev=$(cat "$D/qa16-marker" 2>/dev/null || echo none); prevh=$(cat "$D/home/qa16-marker" 2>/dev/null || echo none)
+          links=$(for p in ~/Library/Caches ~/Library/Developer/Xcode/DerivedData ~/.cache ~/.gradle ~/.cocoapods ~/Library/Caches/org.swift.swiftpm "$GITHUB_WORKSPACE"; do [ -L "$p" ] && printf '%s->%s,' "${p/#$HOME/~}" "$(readlink "$p")"; done)
+          home=$(ls -A "$D/home" 2>/dev/null | head -8 | tr '\n' ',')
+          me="run=${{ github.run_id }}/${{ github.run_attempt }}@$(date -u +%H:%M:%S)"
+          echo "$me" > "$D/qa16-marker"; echo "$me" > "$D/home/qa16-marker" 2>/dev/null
+          echo "QA16-STICKY prev=[$prev] prev_home=[$prevh] links=[$links] disk_home=[$home] used=[$(df -h $D | tail -1 | awk '{print $3"/"$2}')] runner=$RUNNER_NAME"
