@@ -1,0 +1,48 @@
+name: qa14-artifact
+on:
+  workflow_dispatch:
+jobs:
+  make:
+    runs-on: xenobox
+    outputs:
+      sum: ${{ steps.mk.outputs.sum }}
+    steps:
+      - id: mk
+        run: |
+          mkdir -p "$RUNNER_TEMP/art"
+          t0=$(date +%s)
+          dd if=/dev/urandom of="$RUNNER_TEMP/art/blob.bin" bs=1m count=300 2>/dev/null
+          for i in $(seq 1 2000); do echo "file $i" > "$RUNNER_TEMP/art/small-$i.txt"; done
+          SUM=$(shasum -a 256 "$RUNNER_TEMP/art/blob.bin" | cut -c1-16)
+          echo "sum=$SUM" >> "$GITHUB_OUTPUT"
+          echo "## QA14-ART make sum=$SUM" >> "$GITHUB_STEP_SUMMARY"
+          echo "QA14-ART make sum=$SUM make_s=$(( $(date +%s) - t0 )) runner=$RUNNER_NAME"
+      - name: many log lines
+        run: |
+          t0=$(date +%s)
+          for i in $(seq 1 100000); do echo "QA14-ART line $i of 100000"; done
+          echo "QA14-ART loglines_s=$(( $(date +%s) - t0 ))"
+      - id: up
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa14-art
+          path: ${{ runner.temp }}/art
+          retention-days: 1
+      - run: echo "QA14-ART uploaded id=${{ steps.up.outputs.artifact-id }} runner=$RUNNER_NAME"
+  use:
+    needs: make
+    runs-on: xenobox
+    steps:
+      - id: down
+        uses: actions/download-artifact@v4
+        with:
+          name: qa14-art
+          path: ${{ runner.temp }}/got
+      - name: verify
+        run: |
+          SUM=$(shasum -a 256 "$RUNNER_TEMP/got/blob.bin" | cut -c1-16)
+          N=$(ls "$RUNNER_TEMP/got" | grep -c '^small-')
+          OK=no; [ "$SUM" = "${{ needs.make.outputs.sum }}" ] && [ "$N" = 2000 ] && OK=yes
+          echo "QA14-ART use want=${{ needs.make.outputs.sum }} got=$SUM small=$N ok=$OK runner=$RUNNER_NAME"
+          echo "::notice::QA14-ART ok=$OK small=$N"
+          [ "$OK" = yes ]
