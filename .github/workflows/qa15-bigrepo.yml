@@ -1,0 +1,16 @@
+name: qa15-bigrepo
+on: workflow_dispatch
+jobs:
+  big:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: full and shallow clone of a large repository
+        shell: bash {0}
+        run: |
+          W=$(mktemp -d); cd "$W"; f0=$(df -g . | awk 'NR==2{print $4}')
+          t0=$(date +%s); git clone -q https://github.com/firebase/firebase-ios-sdk.git full; a=$?; t1=$(date +%s)
+          git clone -q --depth 1 https://github.com/firebase/firebase-ios-sdk.git shallow; b=$?; t2=$(date +%s)
+          sf=$(du -sm full | cut -f1); ss=$(du -sm shallow | cut -f1); f1=$(df -g . | awk 'NR==2{print $4}')
+          echo "::notice::QA15-BIG full_rc=$a full_s=$((t1-t0)) full_mb=$sf shallow_rc=$b shallow_s=$((t2-t1)) shallow_mb=$ss free_gb_before=$f0 after=$f1 runner=$RUNNER_NAME"
+          rm -rf "$W"
