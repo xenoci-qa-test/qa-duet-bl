@@ -1,0 +1,44 @@
+name: qa14-xccrash
+on:
+  workflow_dispatch:
+jobs:
+  xccrash:
+    runs-on: xenobox
+    timeout-minutes: 15
+    steps:
+      - name: xcodebuild test a tiny package whose tests pass, fail and crash
+        shell: bash {0}
+        run: |
+          P="$RUNNER_TEMP/xcpkg"; rm -rf "$P"; mkdir -p "$P/Sources/Lib" "$P/Tests/LibTests"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Lib", platforms: [.macOS(.v13)], targets: [
+            .target(name: "Lib"),
+            .testTarget(name: "LibTests", dependencies: ["Lib"])])
+          SWIFT
+          echo 'public func answer() -> Int { 42 }' > "$P/Sources/Lib/Lib.swift"
+          cat > "$P/Tests/LibTests/LibTests.swift" <<'SWIFT'
+          import XCTest
+          @testable import Lib
+          final class LibTests: XCTestCase {
+            func testA_pass() { XCTAssertEqual(answer(), 42) }
+            func testB_fail() { XCTAssertEqual(answer(), 41, "QA14 deliberate assertion failure") }
+            func testC_crash() { let a: [Int] = []; _ = a[3] }
+          }
+          SWIFT
+          cd "$P"
+          s=$(date +%s)
+          xcodebuild test -scheme Lib -destination 'platform=macOS' \
+            -resultBundlePath "$RUNNER_TEMP/qa14xc.xcresult" > "$RUNNER_TEMP/xc.log" 2>&1
+          rc=$?
+          secs=$(( $(date +%s) - s ))
+          grep -E "error:|Failing tests:|\*\* TEST|crashed|Restarting after unexpected exit" "$RUNNER_TEMP/xc.log" | tail -10
+          summary=$(xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/qa14xc.xcresult" 2>/dev/null | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin); print("passed=%s failed=%s skipped=%s" % (d.get("passedTests"), d.get("failedTests"), d.get("skippedTests")))
+          except Exception as e: print("summary_error=%s" % type(e).__name__)')
+          line="rc=$rc secs=$secs $summary xcresult=$([ -d "$RUNNER_TEMP/qa14xc.xcresult" ] && echo yes || echo no) xcode=$(xcodebuild -version | head -1 | tr ' ' '_') runner=$RUNNER_NAME"
+          echo "QA14-XCC $line"
+          echo "::notice title=QA14-XCC::$line"
+          exit $rc
