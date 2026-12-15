@@ -1,0 +1,39 @@
+name: qa15-probe
+on: workflow_dispatch
+jobs:
+  sticky:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: where is the sticky disk
+        shell: bash {0}
+        run: |
+          mnt=$(mount | grep -viE ' / |devfs|map |/System/Volumes' | cut -c1-120 | tr '\n' ';')
+          echo "::notice::QA15-PROBE mounts=[$mnt]"
+          echo "::notice::QA15-PROBE ws=$GITHUB_WORKSPACE env=[$(env | grep -iE 'xeno|sticky' | cut -d= -f1 | tr '\n' ' ')]"
+          prev_ws=$(cat "$GITHUB_WORKSPACE/.qa15-marker" 2>/dev/null || echo none)
+          prev_up=$(cat "$GITHUB_WORKSPACE/../.qa15-marker" 2>/dev/null || echo none)
+          ls -la "$GITHUB_WORKSPACE/.." | head -8
+          me="run=${{ github.run_id }} at=$(date -u +%H:%M:%S)"
+          echo "$me" > "$GITHUB_WORKSPACE/.qa15-marker"; echo "$me" > "$GITHUB_WORKSPACE/../.qa15-marker"
+          echo "::notice::QA15-PROBE prev_in_ws=[$prev_ws] prev_above_ws=[$prev_up] df=[$(df -h "$GITHUB_WORKSPACE" | tail -1 | cut -c1-80)]"
+  swifttest:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: why swift test fails
+        shell: bash {0}
+        run: |
+          W=$(mktemp -d); cd "$W"; mkdir -p Sources/QA Tests/QATests
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "QA", targets: [.target(name: "QA"), .testTarget(name: "QATests", dependencies: ["QA"])])\n' > Package.swift
+          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/QA/QA.swift
+          printf 'import XCTest\n@testable import QA\nfinal class QATests: XCTestCase {\n  func testAdd() { XCTAssertEqual(add(2, 3), 5) }\n}\n' > Tests/QATests/QATests.swift
+          swift test > t.log 2>&1; t=$?
+          grep -nE 'error|fatal|warning: |Fatal' t.log | grep -v -- '-index' | head -15
+          e=$(grep -E 'error|fatal' t.log | grep -v -- ' -' | head -3 | tr '\n' ' ' | cut -c1-300)
+          echo "::notice::QA15-SWIFTTEST rc=$t errors=[$e] xcode=[$(xcodebuild -version | head -1)] dev=[$(xcode-select -p)]"
+          swift test --disable-swift-testing > t2.log 2>&1; t2=$?
+          echo "::notice::QA15-SWIFTTEST no_swift_testing rc=$t2 [$(grep -oE 'Executed [0-9]+ tests?, with [0-9]+ failures?' t2.log | tail -1)]"
+          xcrun xctest 2>&1 | head -2
+          tail -40 t.log
