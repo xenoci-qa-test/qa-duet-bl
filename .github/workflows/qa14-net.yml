@@ -1,0 +1,32 @@
+name: qa14-net
+on: workflow_dispatch
+jobs:
+  net:
+    runs-on: xenobox
+    timeout-minutes: 10
+    steps:
+      - name: check what the job can reach
+        shell: bash
+        run: |
+          try() { # name, command
+            if out=$(eval "$2" 2>&1); then r=open; else r=blocked; fi
+            echo "QA14-NET $1=$r ${out:0:80}" | tr '\n' ' '; echo
+            echo "$1=$r" >> /tmp/net.sum
+          }
+          echo "QA14-NET proxy_env https_proxy=${https_proxy:-${HTTPS_PROXY:-none}} no_proxy=${no_proxy:-${NO_PROXY:-none}}"
+          GW=$(route -n get default 2>/dev/null | awk '/gateway/{print $2}')
+          echo "QA14-NET gateway=${GW:-none} ip=$(ipconfig getifaddr en0 2>/dev/null)"
+          try public_https  "curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://www.apple.com/"
+          try github_api    "curl -sS -o /dev/null -w '%{http_code}' --max-time 10 https://api.github.com/"
+          try cache_server  "curl -sS -o /dev/null -w '%{http_code}' --max-time 10 http://artifacts.ci.xeno/"
+          try metadata      "curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 http://169.254.169.254/"
+          try gateway_http  "curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 http://${GW:-192.0.2.1}/"
+          try private_10    "nc -z -G 3 -w 3 10.0.0.1 22"
+          try private_192   "nc -z -G 3 -w 3 192.168.1.1 80"
+          try smtp_25       "nc -z -G 5 -w 5 smtp.gmail.com 25"
+          try smtps_465     "nc -z -G 5 -w 5 smtp.gmail.com 465"
+          try ssh_github    "nc -z -G 5 -w 5 github.com 22"
+          try direct_443    "curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 10 https://www.apple.com/"
+          try dns_lookup    "dscacheutil -q host -a name example.com | grep -m1 ip_address"
+          echo "::notice::QA14-NET $(tr '\n' ' ' < /tmp/net.sum)"
+          echo "QA14-NET done runner=$RUNNER_NAME"
