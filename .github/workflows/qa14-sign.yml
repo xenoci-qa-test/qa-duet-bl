@@ -1,0 +1,32 @@
+name: qa14-sign
+on: workflow_dispatch
+jobs:
+  sign:
+    runs-on: xenobox
+    timeout-minutes: 8
+    steps:
+      - name: sign a tool with a throwaway certificate
+        shell: bash {0}
+        run: |
+          set -u; W=$(mktemp -d); cd "$W"
+          KC="$W/qa14.keychain-db"; PW=$(uuidgen)
+          security create-keychain -p "$PW" "$KC"; security set-keychain-settings -lut 600 "$KC"; security unlock-keychain -p "$PW" "$KC"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 1 -subj "/CN=QA14 Test Signing" \
+            -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=critical,codeSigning" 2>/dev/null
+          P12PW=$(uuidgen)
+          openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -out c.p12 -passout pass:"$P12PW" 2>/dev/null || openssl pkcs12 -export -inkey k.pem -in c.pem -out c.p12 -passout pass:"$P12PW"
+          security import c.p12 -k "$KC" -P "$P12PW" -T /usr/bin/codesign >/dev/null; imp=$?
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KC" >/dev/null 2>&1
+          OLD=$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')
+          security list-keychains -d user -s "$KC" $OLD
+          ids=$(security find-identity -p codesigning "$KC" | grep -c 'QA14')
+          printf 'int main(){return 0;}\n' > m.c; clang -o tool m.c
+          t0=$(python3 -c 'import time;print(time.time())')
+          codesign -s "QA14 Test Signing" --keychain "$KC" -f tool 2>/tmp/cs.err; cs=$?
+          secs=$(python3 -c "import time;print(round(time.time()-$t0,2))")
+          codesign -dv tool 2>&1 | grep -E 'Authority|Signature' | tr '\n' ' ' > /tmp/cs.info
+          ./tool; run=$?
+          security list-keychains -d user -s $OLD; security delete-keychain "$KC"
+          echo "QA14-SIGN import_rc=$imp identities=$ids codesign_rc=$cs secs=$secs run_rc=$run info=[$(cat /tmp/cs.info)] err=[$(head -c 150 /tmp/cs.err)] runner=$RUNNER_NAME"
+          echo "::notice::QA14-SIGN identities=$ids codesign_rc=$cs secs=$secs"
+          [ "$cs" = 0 ]
