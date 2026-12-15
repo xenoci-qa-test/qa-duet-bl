@@ -1,0 +1,20 @@
+name: qa14-rtpick
+on: workflow_dispatch
+jobs:
+  pick:
+    runs-on: xenobox
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: ask for an iOS 27.1 simulator
+        shell: bash {0}
+        run: |
+          cpu=$(sysctl -n machdep.cpu.brand_string); mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+          rts=$(xcrun simctl list runtimes 2>&1 | grep -E '^iOS' | sed 's/ (.*//' | tr '\n' ',')
+          out=$(xcrun simctl create qa14 "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-1 2>&1); rc=$?
+          echo "QA14-RT n=${{ matrix.n }} cpu=[$cpu] mem_gb=$mem ios=[$rts] create_rc=$rc out=[${out:0:120}] runner=$RUNNER_NAME"
+          echo "::notice::QA14-RT n=${{ matrix.n }} cpu=[$cpu] mem_gb=$mem create_rc=$rc ios=[$rts]"
+          exit $rc
