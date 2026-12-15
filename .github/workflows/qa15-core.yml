@@ -1,0 +1,64 @@
+name: qa15-core
+on: workflow_dispatch
+jobs:
+  buildtest:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: swift package build and test
+        shell: bash {0}
+        run: |
+          set -u; W=$(mktemp -d); cd "$W"; mkdir -p Sources/QA Tests/QATests
+          cat > Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "QA", targets: [.target(name: "QA"), .testTarget(name: "QATests", dependencies: ["QA"])])
+          EOF
+          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/QA/QA.swift
+          printf 'import XCTest\n@testable import QA\nfinal class QATests: XCTestCase {\n  func testAdd() { XCTAssertEqual(add(2, 3), 5) }\n  func testAddZero() { XCTAssertEqual(add(0, 7), 7) }\n}\n' > Tests/QATests/QATests.swift
+          t0=$(date +%s); swift build > b.log 2>&1; b=$?; t1=$(date +%s)
+          swift test > t.log 2>&1; t=$?; t2=$(date +%s)
+          tests=$(grep -oE 'Executed [0-9]+ tests?, with [0-9]+ failures?' t.log | tail -1)
+          echo "::notice::QA15-BUILDTEST build_rc=$b build_s=$((t1-t0)) test_rc=$t test_s=$((t2-t1)) [$tests] swift=[$(swift --version 2>&1 | head -1 | cut -c1-50)] runner=$RUNNER_NAME"
+          [ $b = 0 ] && [ $t = 0 ]
+  fail-on-purpose:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: exit 3 on purpose
+        shell: bash {0}
+        run: |
+          echo "QA15-FAIL this step fails on purpose with exit 3"
+          exit 3
+      - name: after the failure
+        if: always()
+        shell: bash {0}
+        run: echo "::notice::QA15-FAIL always-step ran, job_status=${{ job.status }} runner=$RUNNER_NAME"
+  conc:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - name: overlap 30 seconds
+        shell: bash {0}
+        run: |
+          s=$(date +%s); sleep 30; e=$(date +%s)
+          cpu=$(sysctl -n machdep.cpu.brand_string | sed 's/Apple //;s/ (Virtual)//')
+          echo "::notice::QA15-CONC n=${{ matrix.n }} start=$s end=$e cpu=$cpu runner=$RUNNER_NAME"
+  sticky:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: what the last run left behind
+        shell: bash {0}
+        run: |
+          home=$(cat "$HOME/qa15-sticky.txt" 2>/dev/null || echo none)
+          ws=$(cat "$GITHUB_WORKSPACE/../qa15-ws.txt" 2>/dev/null || echo none)
+          tmp=$(cat /tmp/qa15-tmp.txt 2>/dev/null || echo none)
+          dd=$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | wc -l | tr -d ' ')
+          me="run=${{ github.run_id }} attempt=${{ github.run_attempt }} at=$(date -u +%H:%M:%S)"
+          echo "$me" > "$HOME/qa15-sticky.txt"; echo "$me" > "$GITHUB_WORKSPACE/../qa15-ws.txt"; echo "$me" > /tmp/qa15-tmp.txt
+          echo "::notice::QA15-STICKY prev_home=[$home] prev_ws=[$ws] prev_tmp=[$tmp] deriveddata=$dd uptime=[$(uptime | cut -c1-30)] runner=$RUNNER_NAME"
