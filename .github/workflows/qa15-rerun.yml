@@ -1,0 +1,19 @@
+name: qa15-rerun
+on: workflow_dispatch
+jobs:
+  flaky:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: fail on attempt 1, pass on attempt 2
+        shell: bash {0}
+        run: |
+          echo "::notice::QA15-RERUN attempt=${{ github.run_attempt }} runner=$RUNNER_NAME at=$(date -u +%H:%M:%S)"
+          [ "${{ github.run_attempt }}" -ge 2 ]
+  steady:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: always passes (should not run again on re-run failed jobs)
+        shell: bash {0}
+        run: echo "::notice::QA15-RERUN steady attempt=${{ github.run_attempt }} runner=$RUNNER_NAME"
