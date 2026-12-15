@@ -1,0 +1,10 @@
+name: qa17-check
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: which race markers survived
+        shell: bash {0}
+        run: echo "QA17-CHECK kept=[$(ls /Users/admin/.xenoci-disk/qa17 2>/dev/null | tr '\n' ',')]"
