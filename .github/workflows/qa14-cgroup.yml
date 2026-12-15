@@ -1,0 +1,22 @@
+name: qa14-cgroup
+on: workflow_dispatch
+concurrency:
+  group: qa14-cgroup
+  cancel-in-progress: true
+jobs:
+  hold:
+    runs-on: xenobox
+    timeout-minutes: 10
+    steps:
+      - name: write marker then wait
+        shell: bash
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14g; mkdir -p "$D"
+          echo "QA14-CG start run=$GITHUB_RUN_ID seen=[$(ls "$D" | tr '\n' ' ')] runner=$RUNNER_NAME"
+          echo "$GITHUB_RUN_ID" > "$D/m-$GITHUB_RUN_ID"; sync
+          for i in $(seq 1 9); do sleep 10; echo "QA14-CG alive run=$GITHUB_RUN_ID t=$(date +%s)"; done
+          echo "::notice::QA14-CG finished run=$GITHUB_RUN_ID"
+      - name: on cancel
+        if: cancelled()
+        shell: bash
+        run: echo "QA14-CG cancelled-step ran run=$GITHUB_RUN_ID t=$(date +%s)"
