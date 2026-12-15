@@ -1,0 +1,24 @@
+name: qa14-quota2
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: xenobox
+    steps:
+      - name: what did the over-limit run leave
+        shell: bash {0}
+        run: |
+          R=/Users/admin/.xenoci-disk
+          D=$R/qa14q
+          echo "QA14-Q2 mount df: $(df -k $R | awk 'NR==2{print "size_kb="$2" used_kb="$3" free_kb="$4}')"
+          echo "QA14-Q2 top: $(ls $R 2>/dev/null | tr '\n' ' ')"
+          echo "QA14-Q2 du_kb=$(du -sk $R 2>/dev/null | cut -f1)"
+          if [ -d "$D" ]; then
+            N=$(ls "$D" | grep -c '^g'); M=$(cat "$D/marker" 2>/dev/null)
+            rm -rf "$D"; sync
+            echo "QA14-Q2 found files=$N marker=$M removed du_after_kb=$(du -sk $R 2>/dev/null | cut -f1)"
+          else
+            echo "QA14-Q2 found nothing (over-limit save was dropped)"
+          fi
+          echo "QA14-Q2 others: qa14b=$([ -d $R/qa14b ] && echo yes || echo no) qa14t=$([ -d $R/qa14t ] && echo yes || echo no) qa14f=$([ -d $R/qa14f ] && echo yes || echo no) qa14l=$([ -d $R/qa14l ] && echo yes || echo no)"
+          echo "::notice::QA14-Q2 done"
