@@ -1,0 +1,19 @@
+name: qa16-bigcheckout
+on: workflow_dispatch
+jobs:
+  big:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: large repos with full history, tags and submodules
+        shell: bash {0}
+        run: |
+          W=$(mktemp -d); cd "$W"; out=""
+          for r in firebase/firebase-ios-sdk realm/realm-swift apple/swift-nio; do
+            n=$(basename $r); t0=$(date +%s)
+            git clone -q --recurse-submodules https://github.com/$r.git $n 2>/dev/null; rc=$?; t1=$(date +%s)
+            c=$(git -C $n rev-list --count HEAD 2>/dev/null); tg=$(git -C $n tag | wc -l | tr -d ' '); sm=$(git -C $n submodule status --recursive 2>/dev/null | wc -l | tr -d ' ')
+            out="$out $n:rc=$rc,s=$((t1-t0)),mb=$(du -sm $n | cut -f1),commits=$c,tags=$tg,subs=$sm"
+          done
+          echo "QA16-BIG$out free_gb=$(df -g . | awk 'NR==2{print $4}') runner=$RUNNER_NAME"
+          cd /; rm -rf "$W"
