@@ -1,0 +1,20 @@
+name: qa14-busy
+on:
+  workflow_dispatch:
+jobs:
+  busy:
+    runs-on: xenobox
+    steps:
+      - name: leave a process holding the repository disk
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa14h
+          mkdir -p "$D"
+          echo "$GITHUB_RUN_ID" > "$D/marker"
+          dd if=/dev/urandom of="$D/held.bin" bs=1m count=100 2>/dev/null
+          sync
+          # a process outside the runner's tracking, with its cwd and an open file on the disk
+          ( cd "$D" && RUNNER_TRACKING_ID= nohup sh -c 'exec 3<held.bin; while true; do sleep 5; date +%s > alive; done' >/dev/null 2>&1 & )
+          sleep 3
+          echo "QA14-BUSY started holders=$(lsof +D "$D" 2>/dev/null | tail -n +2 | wc -l | tr -d ' ') canary_count=$(cat /Users/admin/.xenoci-disk/qa14c/count 2>/dev/null) runner=$RUNNER_NAME"
+          echo "::notice::QA14-BUSY left a holder on the disk"
