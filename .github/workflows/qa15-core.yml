@@ -19,7 +19,7 @@ jobs:
           t0=$(date +%s); swift build > b.log 2>&1; b=$?; t1=$(date +%s)
           swift test > t.log 2>&1; t=$?; t2=$(date +%s)
           tests=$(grep -oE 'Executed [0-9]+ tests?, with [0-9]+ failures?' t.log | tail -1)
-          echo "::notice::QA15-BUILDTEST build_rc=$b build_s=$((t1-t0)) test_rc=$t test_s=$((t2-t1)) [$tests] swift=[$(swift --version 2>&1 | head -1 | cut -c1-50)] runner=$RUNNER_NAME"
+          tl=$(tail -c 300 t.log | tr "\n" " "); echo "::notice::QA15-BUILDTEST build_rc=$b build_s=$((t1-t0)) test_rc=$t test_s=$((t2-t1)) [$tests] swift=[$(swift --version 2>&1 | head -1 | cut -c1-50)] runner=$RUNNER_NAME tail=[$tl]"
           [ $b = 0 ] && [ $t = 0 ]
   fail-on-purpose:
     runs-on: xenobox-macos-latest
