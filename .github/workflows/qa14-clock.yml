@@ -6,16 +6,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: compare the Mac clock with the internet
-        shell: bash
+        shell: bash {0}
         run: |
           now() { python3 -c 'import time;print(f"{time.time():.3f}")'; }
-          for host in https://api.github.com https://www.apple.com https://time.cloudflare.com; do
-            t0=$(now); d=$(curl -sSI --max-time 10 "$host" | awk -F': ' 'tolower($1)=="date"{print $2}' | tr -d '\r'); t1=$(now)
+          for host in https://www.apple.com https://www.google.com https://api.github.com https://api.github.com/zen https://github.com; do
+            t0=$(now); h=$(curl -sSI --max-time 10 "$host" 2>&1); t1=$(now)
+            d=$(echo "$h" | awk -F': ' 'tolower($1)=="date"{print $2}' | tr -d '\r')
+            extra=$(echo "$h" | grep -i -E '^(age|via|x-cache|x-served-by|x-github-request-id|cache-control|server):' | tr -d '\r' | tr '\n' ';')
             srv=$(python3 -c 'import sys,email.utils;print(email.utils.parsedate_to_datetime(sys.argv[1]).timestamp())' "$d" 2>/dev/null)
             skew=$(python3 -c "print(round(($t0+$t1)/2-${srv:-0},1))")
-            echo "QA14-CLK host=$host server_date=[$d] skew_s=$skew"
+            echo "QA14-CLK host=$host date=[$d] skew_s=$skew hdr=[$extra]"
           done
-          echo "QA14-CLK tz=$(readlink /etc/localtime | sed 's#.*/zoneinfo/##') date=[$(date)] utc=[$(date -u)] uptime=[$(uptime | sed 's/.*up //;s/,.*//')]"
+          echo "QA14-CLK ip_api_github=[$(dscacheutil -q host -a name api.github.com | awk '/ip_address/{print $2}' | tr '\n' ' ')] proxy=[${https_proxy:-${HTTPS_PROXY:-none}}]"
+          echo "QA14-CLK tz=$(readlink /etc/localtime | sed 's#.*/zoneinfo/##') utc=[$(date -u)] uptime=[$(uptime | sed 's/.*up //;s/,.*//')]"
           echo "QA14-CLK ntp=[$(sudo -n systemsetup -getusingnetworktime 2>&1 | tail -1)] server=[$(sudo -n systemsetup -getnetworktimeserver 2>&1 | tail -1)]"
-          sntp -t 3 time.apple.com 2>&1 | tail -1 | sed 's/^/QA14-CLK sntp=/'
+          echo "QA14-CLK sntp=[$(sntp -t 3 time.apple.com 2>&1 | tail -1)]"
           echo "::notice::QA14-CLK done"
