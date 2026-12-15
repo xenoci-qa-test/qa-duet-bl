@@ -1,0 +1,22 @@
+name: qa14-xcplist
+on: workflow_dispatch
+jobs:
+  plist:
+    runs-on: xenobox
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: compare what Xcode_27.1.app says about itself
+        shell: bash {0}
+        run: |
+          cpu=$(sysctl -n machdep.cpu.brand_string | sed 's/Apple //;s/ (Virtual)//')
+          app=/Applications/Xcode_27.1.app
+          vp=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/version.plist" 2>&1)
+          vb=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$app/Contents/version.plist" 2>&1)
+          ip=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>&1)
+          real=$(DEVELOPER_DIR=$app/Contents/Developer xcodebuild -version 2>&1 | tr '\n' ' ' | cut -c1-50)
+          mt=$(stat -f '%Sm' -t '%Y-%m-%d' "$app/Contents/version.plist" "$app/Contents/Info.plist" | tr '\n' ',')
+          echo "::notice::QA14-XCPLIST n=${{ matrix.n }} cpu=$cpu version_plist=[$vp/$vb] info_plist=[$ip] xcodebuild=[$real] mtimes=[$mt] runner=$RUNNER_NAME"
