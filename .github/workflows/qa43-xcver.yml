@@ -1,0 +1,13 @@
+name: qa43-xcver
+on: workflow_dispatch
+jobs:
+  v:
+    runs-on: xenobox-macos-latest
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA43-${{ matrix.n }} plain=[$(xcodebuild -version 2>/dev/null | tr '\n' ' ')] select=[$(xcode-select -p)] os=[$(sw_vers -productVersion)] host=[$(scutil --get ComputerName 2>/dev/null)] apps=[$(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ',')]"
+          echo "QA43-${{ matrix.n }} pick265=[$(DEVELOPER_DIR=/Applications/Xcode_26.5.app/Contents/Developer xcodebuild -version 2>/dev/null | tr '\n' ' ')] lines=$(DEVELOPER_DIR=/Applications/Xcode_26.5.app/Contents/Developer xcodebuild -version 2>/dev/null | wc -l | tr -d ' ')"
