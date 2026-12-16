@@ -1,0 +1,28 @@
+name: qa18-cancel
+on: workflow_dispatch
+permissions:
+  actions: write
+jobs:
+  long:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: write then wait to be cancelled
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk; mkdir -p "$D/qa18c"
+          echo "cancelled-run ${{ github.run_id }}" > "$D/qa18c/c-${{ github.run_id }}"
+          echo "QA18-LONG wrote at $(date -u +%H:%M:%S)"
+          sleep 300
+  killer:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: cancel this run after 45 seconds
+        shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 45
+          echo "QA18-KILL at $(date -u +%H:%M:%S)"
+          gh api -X POST repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/cancel
