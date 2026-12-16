@@ -1,0 +1,28 @@
+name: qa30-sticky
+on: workflow_dispatch
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk/qa30
+          mkdir -p $D
+          echo "before=[$(ls $D | tr '\n' ',')]"
+          echo ${{ matrix.n }} > $D/r${{ github.run_id }}-n${{ matrix.n }}
+          sleep 20
+          echo "QA30-RACE${{ matrix.n }} after=[$(ls $D | tr '\n' ',')]"
+  check:
+    needs: race
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 30
+          D=/Users/admin/.xenoci-disk/qa30
+          echo "QA30-CHECK kept=[$(ls $D 2>/dev/null | grep r${{ github.run_id }} | tr '\n' ',')] all=[$(ls $D 2>/dev/null | wc -l | tr -d ' ')]"
