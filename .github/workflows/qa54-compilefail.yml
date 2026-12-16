@@ -1,0 +1,19 @@
+name: qa54-compilefail
+on: workflow_dispatch
+jobs:
+  broken:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p q54/Sources/q54 && cd q54
+          cat > Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "q54", targets: [.executableTarget(name: "q54")])
+          EOF
+          cat > Sources/q54/main.swift <<'EOF'
+          let count: Int = "not a number"
+          print(missingName)
+          EOF
+          swift build
