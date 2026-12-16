@@ -1,0 +1,27 @@
+name: qa33-failsave
+on: workflow_dispatch
+jobs:
+  ok:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa33 && echo ok > ~/.xenoci-disk/qa33/ok-${{ github.run_id }}
+          echo "QA33-OK sees=[$(ls ~/.xenoci-disk/qa33 | tr '\n' ',')]"
+  bad:
+    needs: ok
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA33-BAD before=[$(ls ~/.xenoci-disk/qa33 2>&1 | tr '\n' ',')]"
+          mkdir -p ~/.xenoci-disk/qa33 && echo bad > ~/.xenoci-disk/qa33/bad-${{ github.run_id }}
+          echo "QA33-BAD failing on purpose"; exit 3
+  check:
+    needs: bad
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA33-CHECK kept=[$(ls ~/.xenoci-disk/qa33 2>&1 | grep ${{ github.run_id }} | tr '\n' ',')]"
