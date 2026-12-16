@@ -1,0 +1,23 @@
+name: qa51-cancelsave
+on: workflow_dispatch
+jobs:
+  slow:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - shell: bash {0}
+        run: |
+          D=~/.xenoci-disk
+          echo "QA51-SLOW before disk=[$(du -sh $D 2>/dev/null | cut -f1)] top=[$(ls $D | tr '\n' ',')] dd=[$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | wc -l | tr -d ' ')]"
+          mkdir -p $D/qa51 && echo slow > $D/qa51/slow-$GITHUB_RUN_ID
+          echo "QA51-SLOW wrote at=$(date -u +%H:%M:%S), sleeping past timeout"
+          sleep 300
+  after:
+    needs: slow
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          D=~/.xenoci-disk
+          echo "QA51-AFTER slow=${{ needs.slow.result }} disk=[$(du -sh $D 2>/dev/null | cut -f1)] top=[$(ls $D | tr '\n' ',')] qa51=[$(ls $D/qa51 2>/dev/null | tr '\n' ',')] dd=[$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | wc -l | tr -d ' ')]"
