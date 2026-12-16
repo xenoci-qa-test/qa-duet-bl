@@ -1,0 +1,26 @@
+name: qa31-where
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          id=${{ github.run_id }}
+          mkdir -p ~/.xenoci-disk/qa31 && echo a > ~/.xenoci-disk/qa31/m-$id
+          DD=~/Library/Developer/Xcode/DerivedData/
+          echo a > ${DD}qa31-m-$id
+          echo a > ~/qa31-m-$id
+          echo "QA31-A disk=[$(ls -ld ~/.xenoci-disk 2>&1 | cut -c1-120)] dd=[$(ls -ld ~/Library/Developer/Xcode/DerivedData 2>&1 | cut -c1-160)]"
+          echo "QA31-A env=[$(env | grep -i xenoci | cut -c1-80 | tr '\n' ';')]"
+          echo "QA31-A mounts=[$(mount | grep -v -E '^(devfs|map )' | cut -c1-90 | tr '\n' ';')]"
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          id=${{ github.run_id }}
+          DD=~/Library/Developer/Xcode/DerivedData/
+          echo "QA31-B disk=[$(ls ~/.xenoci-disk/qa31 2>&1 | tr '\n' ',')] dd=[$(ls ${DD} 2>&1 | grep qa31 | tr '\n' ',')] home=[$(ls ~ | grep qa31 | tr '\n' ',')] xdisk=[$(ls ~/.xenoci-disk 2>&1 | head -20 | tr '\n' ',')]"
+          echo "QA31-B mounts=[$(mount | grep -v -E '^(devfs|map )' | cut -c1-90 | tr '\n' ';')]"
