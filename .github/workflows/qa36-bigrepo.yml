@@ -1,0 +1,33 @@
+name: qa36-bigrepo
+on: workflow_dispatch
+jobs:
+  b1:
+    runs-on: xenobox-macos-latest
+    steps:
+      - id: t
+        shell: bash {0}
+        run: echo "s=$(date +%s)" >> $GITHUB_OUTPUT
+      - uses: actions/checkout@v4
+        with:
+          repository: wordpress-mobile/WordPress-iOS
+          fetch-depth: 0
+          path: big
+      - shell: bash {0}
+        run: |
+          echo "QA36-B1 secs=$(( $(date +%s) - ${{ steps.t.outputs.s }} )) size=[$(du -sh big | cut -f1)] commits=$(git -C big rev-list --count HEAD) free=[$(df -h ~ | tail -1 | awk '{print $4}')]"
+  b2:
+    needs: b1
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - id: t
+        shell: bash {0}
+        run: echo "s=$(date +%s)" >> $GITHUB_OUTPUT
+      - uses: actions/checkout@v4
+        with:
+          repository: wordpress-mobile/WordPress-iOS
+          fetch-depth: 0
+          path: big
+      - shell: bash {0}
+        run: |
+          echo "QA36-B2 secs=$(( $(date +%s) - ${{ steps.t.outputs.s }} )) size=[$(du -sh big | cut -f1)] commits=$(git -C big rev-list --count HEAD) free=[$(df -h ~ | tail -1 | awk '{print $4}')]"
