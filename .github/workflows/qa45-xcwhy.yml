@@ -1,0 +1,16 @@
+name: qa45-xcwhy
+on: workflow_dispatch
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA45-${{ matrix.n }} ver=[$(xcodebuild -version 2>/dev/null | head -1)] select=[$(xcode-select -p)] cpu=[$(sysctl -n machdep.cpu.brand_string)]"
+          echo "QA45-${{ matrix.n }} env=[$(env | grep -i -E 'xeno|xcode|developer' | grep -v -i -E 'token|secret|key|pass' | sort | tr '\n' ';' | cut -c1-600)]"
+          w=$(which xcodebuild)
+          echo "QA45-${{ matrix.n }} wrapper=[$w] head=[$(head -c 400 "$w" 2>&1 | tr '\n' ';')]"
+          echo "QA45-${{ matrix.n }} link=[$(ls -l /Applications/Xcode.app 2>&1 | cut -c1-200)]"
