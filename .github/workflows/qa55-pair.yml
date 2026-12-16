@@ -1,0 +1,24 @@
+name: qa55-pair
+on: workflow_dispatch
+jobs:
+  b:
+    strategy:
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA55-${{ matrix.n }} start dd=[$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | wc -l | tr -d ' ')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] at=$(date -u +%H:%M:%S)"
+          mkdir -p ~/.xenoci-disk/qa55 && echo ${{ matrix.n }} > ~/.xenoci-disk/qa55/n${{ matrix.n }}-$GITHUB_RUN_ID
+          rm -rf q55 && git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui q55 && cd q55
+          s=$(date +%s)
+          xcodebuild build -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet > /tmp/b.log 2>&1; rc=$?
+          echo "QA55-${{ matrix.n }} rc=$rc secs=$(( $(date +%s) - s ))"
+  check:
+    needs: b
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA55-CHECK qa55=[$(ls ~/.xenoci-disk/qa55 2>/dev/null | tr '\n' ',')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] dd=[$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | wc -l | tr -d ' ')]"
