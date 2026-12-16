@@ -1,0 +1,35 @@
+name: qa38-spm
+on: workflow_dispatch
+jobs:
+  r1:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA38-R1 leftover=[$(ls -A | tr '\n' ',')]"
+          rm -rf app
+          C=~/Library/Caches/org.swift.swiftpm
+          before=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/pointfreeco/isowords app && cd app
+          pkg=$(find . -maxdepth 2 -name Package.swift | head -1)
+          cd "$(dirname "$pkg")"
+          s=$(date +%s)
+          swift package resolve > /tmp/r.log 2>&1; rc=$?
+          echo "QA38-R1 pkg=[$pkg] rc=$rc secs=$(( $(date +%s) - s )) deps=$(grep -c '"identity"' Package.resolved 2>/dev/null) cacheBefore=$before cacheAfter=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ') err=[$(grep -m1 -i 'error' /tmp/r.log | cut -c1-150)]"
+  r2:
+    needs: r1
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA38-R2 leftover=[$(ls -A | tr '\n' ',')]"
+          rm -rf app
+          C=~/Library/Caches/org.swift.swiftpm
+          before=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/pointfreeco/isowords app && cd app
+          pkg=$(find . -maxdepth 2 -name Package.swift | head -1)
+          cd "$(dirname "$pkg")"
+          s=$(date +%s)
+          swift package resolve > /tmp/r.log 2>&1; rc=$?
+          echo "QA38-R2 pkg=[$pkg] rc=$rc secs=$(( $(date +%s) - s )) deps=$(grep -c '"identity"' Package.resolved 2>/dev/null) cacheBefore=$before cacheAfter=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ') err=[$(grep -m1 -i 'error' /tmp/r.log | cut -c1-150)]"
