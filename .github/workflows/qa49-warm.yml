@@ -1,0 +1,13 @@
+name: qa49-warm
+on: workflow_dispatch
+jobs:
+  warm:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA49 start dd=[$(ls ~/Library/Developer/Xcode/DerivedData | wc -l | tr -d ' ')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+          rm -rf q48 && git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui q48 && cd q48
+          s=$(date +%s)
+          xcodebuild build -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet > /tmp/b.log 2>&1; rc=$?
+          echo "QA49 rc=$rc secs=$(( $(date +%s) - s )) ver=[$(xcodebuild -version 2>/dev/null | head -1)]"
