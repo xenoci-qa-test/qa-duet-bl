@@ -1,0 +1,16 @@
+name: qa57-solo
+on: workflow_dispatch
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa57 && echo solo > ~/.xenoci-disk/qa57/s-$GITHUB_RUN_ID
+          echo "QA57-W at=$(date -u +%H:%M:%S) disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+  check:
+    needs: w
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "QA57-CHECK qa57=[$(ls ~/.xenoci-disk/qa57 2>/dev/null | tr '\n' ',')]"
