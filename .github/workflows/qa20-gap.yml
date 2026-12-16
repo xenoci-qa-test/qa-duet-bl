@@ -1,0 +1,27 @@
+name: qa20-gap
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: write marker
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk; mkdir -p "$D/qa20"
+          echo "a ${{ github.run_id }}" > "$D/qa20/a-${{ github.run_id }}"
+          echo "QA20-A wrote at $(date -u +%H:%M:%S)"
+  wait:
+    needs: a
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: sleep 30
+  b:
+    needs: wait
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: look
+        shell: bash {0}
+        run: echo "QA20-B at $(date -u +%H:%M:%S) sees=[$(ls /Users/admin/.xenoci-disk/qa20 2>/dev/null | tr '\n' ',')]"
