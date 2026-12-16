@@ -1,0 +1,14 @@
+name: qa59-big
+on: workflow_dispatch
+jobs:
+  big:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          B=~/.xenoci-disk/qa59/fb
+          echo "QA59 before have=[$(test -d $B/.git && echo yes || echo no)] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] at=$(date -u +%H:%M:%S)"
+          s=$(date +%s)
+          if [ -d $B/.git ]; then git -C $B fetch -q origin; rc=$?; how=fetch
+          else mkdir -p ~/.xenoci-disk/qa59 && git clone -q https://github.com/firebase/firebase-ios-sdk $B; rc=$?; how=clone; fi
+          echo "QA59 how=$how rc=$rc secs=$(( $(date +%s) - s )) repo=[$(du -sh $B 2>/dev/null | cut -f1)] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
