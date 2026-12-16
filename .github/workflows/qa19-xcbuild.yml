@@ -4,31 +4,49 @@ jobs:
   first:
     runs-on: xenobox-macos-latest
     timeout-minutes: 25
+    outputs:
+      r: ${{ steps.b.outputs.r }}
     steps:
       - uses: actions/checkout@v4
         with:
           repository: apple/swift-collections
           path: sc
-      - name: build
+      - id: b
+        name: build
         shell: bash {0}
         run: |
           cd sc
           s=$(date +%s)
           xcodebuild build -scheme swift-collections-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd > b.log 2>&1; rc=$?
-          echo "QA19-FIRST rc=$rc secs=$(( $(date +%s) - s )) $(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)"
+          r="rc=$rc secs=$(( $(date +%s) - s )) res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)] compiles=$(grep -cE '^(SwiftCompile|CompileSwift)' b.log) err=[$(grep -m1 -E 'error:' b.log | cut -c1-120)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
   second:
     needs: first
     runs-on: xenobox-macos-latest
     timeout-minutes: 25
+    outputs:
+      r: ${{ steps.b.outputs.r }}
     steps:
       - uses: actions/checkout@v4
         with:
           repository: apple/swift-collections
           path: sc
-      - name: build
+      - id: b
+        name: build
         shell: bash {0}
         run: |
           cd sc
           s=$(date +%s)
           xcodebuild build -scheme swift-collections-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd > b.log 2>&1; rc=$?
-          echo "QA19-SECOND rc=$rc secs=$(( $(date +%s) - s )) $(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)"
+          r="rc=$rc secs=$(( $(date +%s) - s )) res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)] compiles=$(grep -cE '^(SwiftCompile|CompileSwift)' b.log) err=[$(grep -m1 -E 'error:' b.log | cut -c1-120)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+  show:
+    needs: [first, second]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: print
+        shell: bash {0}
+        run: |
+          echo "QA19-FIRST ${{ needs.first.outputs.r }}"
+          echo "QA19-SECOND ${{ needs.second.outputs.r }}"
