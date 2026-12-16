@@ -1,0 +1,17 @@
+name: qa42-xcout
+on: workflow_dispatch
+jobs:
+  out:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app && cd app
+          v=$(xcodebuild -version 2>/dev/null)
+          echo "QA42 version_stdout_lines=$(echo "$v" | wc -l | tr -d ' ') first=[$(echo "$v" | head -1)]"
+          xcodebuild -list -json 2>/dev/null > /tmp/l.json
+          python3 -c "import json;d=json.load(open('/tmp/l.json'));print('QA42 list_json=OK schemes', len(d.get('project',{}).get('schemes',[])))" 2>&1 | tail -1
+          echo "QA42 list_head=[$(head -c 120 /tmp/l.json | tr '\n' ' ')]"
+          xcodebuild -showBuildSettings -scheme CountriesSwiftUI -json 2>/dev/null > /tmp/s.json
+          python3 -c "import json;d=json.load(open('/tmp/s.json'));print('QA42 settings_json=OK', d[0]['buildSettings'].get('PRODUCT_NAME'))" 2>&1 | tail -1
+          echo "QA42 settings_head=[$(head -c 120 /tmp/s.json | tr '\n' ' ')]"
