@@ -1,0 +1,21 @@
+name: qa18-checkout
+on: workflow_dispatch
+jobs:
+  big:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: start
+        shell: bash {0}
+        run: echo "T0=$(date +%s)" >> $GITHUB_ENV
+      - uses: actions/checkout@v4
+        with:
+          repository: firebase/firebase-ios-sdk
+          fetch-depth: 0
+          fetch-tags: true
+          path: fb
+      - name: report
+        shell: bash {0}
+        run: |
+          cd fb
+          echo "QA18-CO s=$(( $(date +%s) - T0 )) commits=$(git rev-list --count HEAD) tags=$(git tag | wc -l | tr -d ' ') shallow=$(git rev-parse --is-shallow-repository) alt=[$(cat .git/objects/info/alternates 2>/dev/null)] mb=$(du -sm .git | cut -f1)"
