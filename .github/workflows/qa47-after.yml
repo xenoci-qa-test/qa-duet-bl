@@ -1,0 +1,13 @@
+name: qa47-after
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          D=~/.xenoci-disk
+          echo "QA47 top=[$(ls $D 2>&1 | tr '\n' ',')]"
+          echo "QA47 size=[$(du -sh $D 2>/dev/null | cut -f1)] git=[$(du -sh $D/git 2>/dev/null | cut -f1)] home=[$(du -sh $D/home 2>/dev/null | cut -f1)] ws=[$(du -sh $D/workspace 2>/dev/null | cut -f1)]"
+          echo "QA47 old=[qa17:$(ls $D/qa17 2>/dev/null | wc -l | tr -d ' ') qa22:$(ls $D/qa22 2>/dev/null | wc -l | tr -d ' ') qa32:$(ls $D/qa32 2>/dev/null | wc -l | tr -d ' ') qa33:$(ls $D/qa33 2>/dev/null | wc -l | tr -d ' ') qa46:$(ls $D/qa46 2>/dev/null | tr '\n' ',')]"
+          echo "QA47 dd=[$(ls ~/Library/Developer/Xcode/DerivedData 2>&1 | head -5 | tr '\n' ',')]"
