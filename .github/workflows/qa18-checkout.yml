@@ -4,6 +4,8 @@ jobs:
   big:
     runs-on: xenobox-macos-latest
     timeout-minutes: 20
+    outputs:
+      r: ${{ steps.rep.outputs.r }}
     steps:
       - name: start
         shell: bash {0}
@@ -14,8 +16,17 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           path: fb
-      - name: report
+      - id: rep
+        name: report
         shell: bash {0}
         run: |
           cd fb
-          echo "QA18-CO s=$(( $(date +%s) - T0 )) commits=$(git rev-list --count HEAD) tags=$(git tag | wc -l | tr -d ' ') shallow=$(git rev-parse --is-shallow-repository) alt=[$(cat .git/objects/info/alternates 2>/dev/null)] mb=$(du -sm .git | cut -f1)"
+          echo "r=s=$(( $(date +%s) - T0 )) commits=$(git rev-list --count HEAD) tags=$(git tag | wc -l | tr -d ' ') shallow=$(git rev-parse --is-shallow-repository) alt=[$(cat .git/objects/info/alternates 2>/dev/null)] mb=$(du -sm .git | cut -f1)" >> $GITHUB_OUTPUT
+  show:
+    needs: big
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: print
+        shell: bash {0}
+        run: echo "QA18-CO ${{ needs.big.outputs.r }}"
