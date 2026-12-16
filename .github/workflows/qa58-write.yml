@@ -1,0 +1,10 @@
+name: qa58-write
+on: workflow_dispatch
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa58 && echo w > ~/.xenoci-disk/qa58/w-$GITHUB_RUN_ID
+          echo "QA58-W at=$(date -u +%H:%M:%S) disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"

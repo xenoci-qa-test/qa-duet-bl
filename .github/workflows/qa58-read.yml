@@ -1,0 +1,8 @@
+name: qa58-read
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "QA58-R at=$(date -u +%H:%M:%S) qa58=[$(ls ~/.xenoci-disk/qa58 2>/dev/null | tr '\n' ',')] qa57=[$(ls ~/.xenoci-disk/qa57 2>/dev/null | tr '\n' ',')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
