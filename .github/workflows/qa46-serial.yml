@@ -1,0 +1,25 @@
+name: qa46-serial
+on: workflow_dispatch
+concurrency:
+  group: xenobox-disk
+  cancel-in-progress: false
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - shell: bash {0}
+        run: |
+          D=~/.xenoci-disk/qa46
+          mkdir -p $D
+          echo "QA46-W${{ matrix.n }} before=[$(ls $D | grep ${{ github.run_id }} | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          echo ${{ matrix.n }} > $D/r${{ github.run_id }}-n${{ matrix.n }}
+  check:
+    needs: w
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "QA46-CHECK kept=[$(ls ~/.xenoci-disk/qa46 2>&1 | grep ${{ github.run_id }} | tr '\n' ',')]"
