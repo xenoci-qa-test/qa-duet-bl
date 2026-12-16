@@ -1,0 +1,31 @@
+name: qa18-seq
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: write marker
+        shell: bash {0}
+        run: |
+          D=/Users/admin/.xenoci-disk; mkdir -p "$D/qa18"
+          echo "a ${{ github.run_id }}" > "$D/qa18/a-${{ github.run_id }}"
+          echo "QA18-A wrote a-${{ github.run_id }} at $(date -u +%H:%M:%S)"
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: read marker right after a
+        shell: bash {0}
+        run: echo "QA18-B at $(date -u +%H:%M:%S) sees=[$(ls /Users/admin/.xenoci-disk/qa18 2>/dev/null | tr '\n' ',')]"
+  c:
+    needs: b
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: read again after a minute
+        shell: bash {0}
+        run: |
+          sleep 60
+          echo "QA18-C at $(date -u +%H:%M:%S) sees=[$(ls /Users/admin/.xenoci-disk/qa18 2>/dev/null | tr '\n' ',')]"
