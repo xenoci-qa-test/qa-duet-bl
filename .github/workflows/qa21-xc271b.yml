@@ -1,0 +1,31 @@
+name: qa21-xc271b
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: apple/swift-collections
+          path: sc
+      - id: b
+        name: build with 27.1 selected
+        shell: bash {0}
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app
+          cd sc
+          xcodebuild build -scheme swift-collections-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd > b.log 2>&1; rc=$?
+          real=$(readlink -f /Applications/Xcode_27.1.app)
+          r="rc=$rc ver=[$(xcodebuild -version | tr '\n' ' ')] sdk=[$(xcrun --sdk iphonesimulator --show-sdk-version)] path=[$(xcode-select -p)] real=[$real] res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+  show:
+    needs: build
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: print
+        shell: bash {0}
+        run: echo "QA21C ${{ needs.build.outputs.r }}"
