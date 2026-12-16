@@ -1,0 +1,54 @@
+name: qa19-cache2
+on: workflow_dispatch
+jobs:
+  first:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: nalexn/clean-architecture-swiftui
+          path: app
+      - id: b
+        name: build
+        shell: bash {0}
+        run: |
+          cd app
+          p=$(ls -d *.xcodeproj | head -1); sc=$(xcodebuild -list -project "$p" 2>/dev/null | awk '/Schemes:/{getline; print $1; exit}')
+          s=$(date +%s)
+          xcodebuild build -project "$p" -scheme "$sc" -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_CACHING=YES > b.log 2>&1; rc=$?
+          r="rc=$rc secs=$(( $(date +%s) - s )) scheme=$sc res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)] hits=$(grep -ciE 'cache hit' b.log) err=[$(grep -m1 -E 'error:' b.log | cut -c1-120)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+  second:
+    needs: first
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: nalexn/clean-architecture-swiftui
+          path: app
+      - id: b
+        name: build
+        shell: bash {0}
+        run: |
+          cd app
+          p=$(ls -d *.xcodeproj | head -1); sc=$(xcodebuild -list -project "$p" 2>/dev/null | awk '/Schemes:/{getline; print $1; exit}')
+          s=$(date +%s)
+          xcodebuild build -project "$p" -scheme "$sc" -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO COMPILATION_CACHE_ENABLE_CACHING=YES > b.log 2>&1; rc=$?
+          r="rc=$rc secs=$(( $(date +%s) - s )) scheme=$sc res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)] hits=$(grep -ciE 'cache hit' b.log) err=[$(grep -m1 -E 'error:' b.log | cut -c1-120)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+  show:
+    needs: [first, second]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: print
+        shell: bash {0}
+        run: |
+          echo "QA19D-FIRST ${{ needs.first.outputs.r }}"
+          echo "QA19D-SECOND ${{ needs.second.outputs.r }}"
