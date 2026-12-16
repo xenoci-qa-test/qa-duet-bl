@@ -1,0 +1,27 @@
+name: qa37-spm
+on: workflow_dispatch
+jobs:
+  r1:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          C=~/Library/Caches/org.swift.swiftpm
+          before=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/pointfreeco/isowords app && cd app
+          s=$(date +%s)
+          xcodebuild -resolvePackageDependencies -workspace App.xcworkspace -scheme 'isowords' > /tmp/r.log 2>&1; rc=$?
+          echo "QA37-R1 rc=$rc secs=$(( $(date +%s) - s )) cacheReposBefore=$before cacheReposAfter=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ') cacheLink=[$(ls -ld $C 2>&1 | cut -c1-140)] err=[$(grep -m1 'error' /tmp/r.log | cut -c1-150)]"
+  r2:
+    needs: r1
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          C=~/Library/Caches/org.swift.swiftpm
+          before=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/pointfreeco/isowords app && cd app
+          s=$(date +%s)
+          xcodebuild -resolvePackageDependencies -workspace App.xcworkspace -scheme 'isowords' > /tmp/r.log 2>&1; rc=$?
+          echo "QA37-R2 rc=$rc secs=$(( $(date +%s) - s )) cacheReposBefore=$before cacheReposAfter=$(ls $C/repositories 2>/dev/null | wc -l | tr -d ' ') err=[$(grep -m1 'error' /tmp/r.log | cut -c1-150)]"
