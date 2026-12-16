@@ -1,0 +1,19 @@
+name: qa23-overhead
+on: workflow_dispatch
+jobs:
+  e1:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "QA23-E1 at $(date -u +%H:%M:%S)"
+  e2:
+    needs: e1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "QA23-E2 at $(date -u +%H:%M:%S)"
+  e3:
+    needs: e2
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA23-E3 at $(date -u +%H:%M:%S)"
+          ls -d ~/Library/Developer/Xcode/DerivedData 2>/dev/null && du -sh ~/Library/Developer/Xcode/DerivedData 2>/dev/null || echo "QA23-E3 no DerivedData"
