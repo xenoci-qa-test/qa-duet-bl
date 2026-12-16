@@ -1,0 +1,10 @@
+name: qa18-after
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: did the cancelled write survive
+        shell: bash {0}
+        run: echo "QA18-AFTER sees=[$(ls /Users/admin/.xenoci-disk/qa18c 2>/dev/null | tr '\n' ',')]"
