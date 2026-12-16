@@ -1,0 +1,47 @@
+name: qa25-dd
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          DD=~/Library/Developer/Xcode/DerivedData
+          before=$(du -sh $DD 2>/dev/null | cut -f1)
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          s=$(date +%s)
+          xcodebuild -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1; rc=$?
+          secs=$(( $(date +%s) - s ))
+          after=$(du -sh $DD 2>/dev/null | cut -f1)
+          r="QA25-A rc=$rc secs=$secs ddBefore=[$before] ddAfter=[$after] res=[$(grep -o '\*\* BUILD [A-Z]* \*\*' /tmp/b.log | tail -1)] dirs=[$(ls $DD 2>/dev/null | tr '\n' ',')]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          DD=~/Library/Developer/Xcode/DerivedData
+          before=$(du -sh $DD 2>/dev/null | cut -f1)
+          dirs=$(ls $DD 2>/dev/null | tr '\n' ',')
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          s=$(date +%s)
+          xcodebuild -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1; rc=$?
+          secs=$(( $(date +%s) - s ))
+          r="QA25-B rc=$rc secs=$secs ddBefore=[$before] dirsBefore=[$dirs] res=[$(grep -o '\*\* BUILD [A-Z]* \*\*' /tmp/b.log | tail -1)] upToDate=[$(grep -c 'is up-to-date\|Skipping' /tmp/b.log)]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  show:
+    needs: [a, b]
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "${{ needs.a.outputs.r }}"
+          echo "${{ needs.b.outputs.r }}"
