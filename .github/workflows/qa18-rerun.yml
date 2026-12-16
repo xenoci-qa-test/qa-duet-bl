@@ -1,0 +1,16 @@
+name: qa18-rerun
+on: workflow_dispatch
+permissions:
+  actions: write
+jobs:
+  rerun:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: re-run failed jobs of qa17-main
+        shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=$(gh api -X POST repos/${{ github.repository }}/actions/runs/49675701308/rerun-failed-jobs 2>&1); rc=$?
+          echo "QA18-RERUN rc=$rc out=[$(echo $out | cut -c1-120)] gh=$(command -v gh)"
