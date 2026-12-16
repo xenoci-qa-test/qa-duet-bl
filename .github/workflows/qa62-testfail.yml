@@ -1,0 +1,26 @@
+name: qa62-testfail
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash
+        run: |
+          set -e
+          P=$RUNNER_TEMP/p; mkdir -p $P/Sources/P $P/Tests/PTests; cd $P
+          cat > Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "P", targets: [.target(name: "P"), .testTarget(name: "PTests", dependencies: ["P"])])
+          EOF
+          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/P/P.swift
+          cat > Tests/PTests/PTests.swift <<'EOF'
+          import XCTest
+          @testable import P
+          final class PTests: XCTestCase {
+              func testOk() { XCTAssertEqual(add(1, 1), 2) }
+              func testWrong() { XCTAssertEqual(add(2, 2), 5) }
+          }
+          EOF
+          echo "QA62 start at=$(date -u +%H:%M:%S)"
+          swift test
