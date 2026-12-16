@@ -1,0 +1,11 @@
+name: qa60-fail
+on: workflow_dispatch
+jobs:
+  f:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa60 && echo f > ~/.xenoci-disk/qa60/f-$GITHUB_RUN_ID
+          echo "QA60-F wrote at=$(date -u +%H:%M:%S) disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+          exit 7
