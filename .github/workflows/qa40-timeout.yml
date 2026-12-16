@@ -1,0 +1,20 @@
+name: qa40-timeout
+on: workflow_dispatch
+jobs:
+  slow:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa40 && echo t > ~/.xenoci-disk/qa40/t-${{ github.run_id }}
+          echo "QA40-SLOW start=$(date -u +%H:%M:%S)"
+          sleep 300
+          echo "QA40-SLOW should not print"
+  check:
+    needs: slow
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "QA40-CHECK kept=[$(ls ~/.xenoci-disk/qa40 2>&1 | grep ${{ github.run_id }} | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
