@@ -1,0 +1,32 @@
+name: qa21-xc271
+on: workflow_dispatch
+jobs:
+  setupxcode:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.1'
+      - name: which
+        if: always()
+        shell: bash {0}
+        run: echo "QA21B-SETUP $(xcodebuild -version 2>&1 | head -1)"
+  xcselect:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: select
+        shell: bash {0}
+        run: |
+          out=$(sudo xcode-select -s /Applications/Xcode_27.1.app 2>&1); rc=$?
+          echo "QA21B-SELECT rc=$rc out=[$out] $(xcodebuild -version 2>&1 | head -1) apps=[$(ls -d /Applications/Xcode*.app | tr '\n' ',')]"
+  devdir:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - name: which
+        shell: bash {0}
+        run: echo "QA21B-DEVDIR $(xcodebuild -version 2>&1 | head -1)"
