@@ -1,0 +1,53 @@
+name: qa26-ddpar
+on: workflow_dispatch
+jobs:
+  p:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    outputs:
+      r1: ${{ steps.b.outputs.r1 }}
+      r2: ${{ steps.b.outputs.r2 }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          DD=~/Library/Developer/Xcode/DerivedData/
+          had=$(ls $DD 2>/dev/null | grep -c CountriesSwiftUI)
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          s=$(date +%s)
+          xcodebuild -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1; rc=$?
+          secs=$(( $(date +%s) - s ))
+          r="QA26-P${{ matrix.n }} start=$(date -u -r $s +%H:%M:%S) rc=$rc secs=$secs hadDD=$had size=[$(du -sh $DD 2>/dev/null | cut -f1)] res=[$(grep -o '\*\* BUILD [A-Z]* \*\*' /tmp/b.log | tail -1)] err=[$(grep -m1 'error:' /tmp/b.log | cut -c1-150)]"
+          echo "$r"; echo "r${{ matrix.n }}=$r" >> $GITHUB_OUTPUT
+  after:
+    needs: p
+    if: always()
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          DD=~/Library/Developer/Xcode/DerivedData/
+          had=$(ls $DD 2>/dev/null | grep -c CountriesSwiftUI)
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          s=$(date +%s)
+          xcodebuild -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1; rc=$?
+          secs=$(( $(date +%s) - s ))
+          r="QA26-AFTER rc=$rc secs=$secs hadDD=$had size=[$(du -sh $DD 2>/dev/null | cut -f1)] res=[$(grep -o '\*\* BUILD [A-Z]* \*\*' /tmp/b.log | tail -1)] err=[$(grep -m1 'error:' /tmp/b.log | cut -c1-150)]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  show:
+    needs: [p, after]
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "${{ needs.p.outputs.r1 }}"
+          echo "${{ needs.p.outputs.r2 }}"
+          echo "${{ needs.after.outputs.r }}"
