@@ -1,0 +1,15 @@
+name: qa61-cancel
+on: workflow_dispatch
+concurrency:
+  group: qa61
+  cancel-in-progress: true
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA61 start run=$GITHUB_RUN_ID at=$(date -u +%H:%M:%S) qa61=[$(ls ~/.xenoci-disk/qa61 2>/dev/null | tr '\n' ',')]"
+          mkdir -p ~/.xenoci-disk/qa61 && echo c > ~/.xenoci-disk/qa61/c-$GITHUB_RUN_ID
+          sleep 120
+          echo "QA61 end run=$GITHUB_RUN_ID at=$(date -u +%H:%M:%S)"
