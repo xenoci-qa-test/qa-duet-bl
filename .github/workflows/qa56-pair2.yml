@@ -1,0 +1,21 @@
+name: qa56-pair2
+on: workflow_dispatch
+jobs:
+  b:
+    strategy:
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 90
+          echo "QA56-${{ matrix.n }} at=$(date -u +%H:%M:%S) disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+          mkdir -p ~/.xenoci-disk/qa56 && echo ${{ matrix.n }} > ~/.xenoci-disk/qa56/n${{ matrix.n }}-$GITHUB_RUN_ID
+  check:
+    needs: b
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA56-CHECK qa56=[$(ls ~/.xenoci-disk/qa56 2>/dev/null | tr '\n' ',')] qa55=[$(ls ~/.xenoci-disk/qa55 2>/dev/null | tr '\n' ',')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
