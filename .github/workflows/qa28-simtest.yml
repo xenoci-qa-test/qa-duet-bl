@@ -1,0 +1,45 @@
+name: qa28-simtest
+on: workflow_dispatch
+jobs:
+  t1:
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          dev=$(xcrun simctl list devices available | grep -m1 'iPhone' | sed -E 's/^ *([^(]*[^ ]) *\(([0-9A-F-]+)\).*/\2/')
+          name=$(xcrun simctl list devices available | grep -m1 'iPhone' | sed -E 's/^ *([^(]*[^ ]) *\(.*/\1/')
+          s=$(date +%s)
+          xcodebuild test -scheme CountriesSwiftUI -destination "id=$dev" CODE_SIGNING_ALLOWED=NO > /tmp/t.log 2>&1; rc=$?
+          r="QA28-T1 rc=$rc secs=$(( $(date +%s) - s )) dev=[$name] res=[$(grep -o '\*\* TEST [A-Z]* \*\*' /tmp/t.log | tail -1)] sum=[$(grep -m1 -E 'Executed [0-9]+ tests' /tmp/t.log | sed 's/^ *//' | cut -c1-90)] err=[$(grep -m1 'error:' /tmp/t.log | cut -c1-150)]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  t2:
+    needs: t1
+    if: always()
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          dev=$(xcrun simctl list devices available | grep -m1 'iPhone' | sed -E 's/^ *([^(]*[^ ]) *\(([0-9A-F-]+)\).*/\2/')
+          name=$(xcrun simctl list devices available | grep -m1 'iPhone' | sed -E 's/^ *([^(]*[^ ]) *\(.*/\1/')
+          s=$(date +%s)
+          xcodebuild test -scheme CountriesSwiftUI -destination "id=$dev" CODE_SIGNING_ALLOWED=NO > /tmp/t.log 2>&1; rc=$?
+          r="QA28-T2 rc=$rc secs=$(( $(date +%s) - s )) dev=[$name] res=[$(grep -o '\*\* TEST [A-Z]* \*\*' /tmp/t.log | tail -1)] sum=[$(grep -m1 -E 'Executed [0-9]+ tests' /tmp/t.log | sed 's/^ *//' | cut -c1-90)] err=[$(grep -m1 'error:' /tmp/t.log | cut -c1-150)]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  show:
+    needs: [t1, t2]
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "${{ needs.t1.outputs.r }}"
+          echo "${{ needs.t2.outputs.r }}"
