@@ -1,0 +1,23 @@
+name: qa48-rebuild
+on: workflow_dispatch
+jobs:
+  b1:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          rm -rf q48 && git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui q48 && cd q48
+          s=$(date +%s)
+          xcodebuild build -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet > /tmp/b.log 2>&1; rc=$?
+          echo "QA48-B1 rc=$rc secs=$(( $(date +%s) - s )) dd=[$(ls ~/Library/Developer/Xcode/DerivedData | wc -l | tr -d ' ')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+  b2:
+    needs: b1
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA48-B2 start dd=[$(ls ~/Library/Developer/Xcode/DerivedData | wc -l | tr -d ' ')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+          rm -rf q48 && git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui q48 && cd q48
+          s=$(date +%s)
+          xcodebuild build -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet > /tmp/b.log 2>&1; rc=$?
+          echo "QA48-B2 rc=$rc secs=$(( $(date +%s) - s ))"
