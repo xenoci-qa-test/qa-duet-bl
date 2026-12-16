@@ -1,0 +1,9 @@
+name: qa50-keep
+on: workflow_dispatch
+jobs:
+  keep:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA50 disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] top=[$(ls ~/.xenoci-disk | tr '\n' ',')] dd=[$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | wc -l | tr -d ' ')] at=$(date -u +%H:%M:%S)"
