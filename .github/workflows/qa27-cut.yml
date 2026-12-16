@@ -1,0 +1,53 @@
+name: qa27-cut
+on: workflow_dispatch
+jobs:
+  cut:
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          rm -rf ~/Library/Developer/Xcode/DerivedData/CountriesSwiftUI-*
+          xcodebuild -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1 &
+          pid=$!; sleep 8; kill -9 $pid; pkill -9 -f xcodebuild; sleep 2
+          r="QA27-CUT killed after 8s lines=$(wc -l < /tmp/b.log) dd=[$(ls ~/Library/Developer/Xcode/DerivedData/ | grep -c CountriesSwiftUI)]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  next:
+    needs: cut
+    runs-on: xenobox-macos-latest
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          had=$(ls ~/Library/Developer/Xcode/DerivedData/ | grep -c CountriesSwiftUI)
+          s=$(date +%s)
+          xcodebuild -scheme CountriesSwiftUI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build > /tmp/b.log 2>&1; rc=$?
+          r="QA27-NEXT rc=$rc secs=$(( $(date +%s) - s )) hadDD=$had res=[$(grep -o '\*\* BUILD [A-Z]* \*\*' /tmp/b.log | tail -1)] err=[$(grep -m1 'error:' /tmp/b.log | cut -c1-150)]"
+          echo "$r"; echo "r=$r" >> $GITHUB_OUTPUT
+  compileerr:
+    runs-on: xenobox-macos-latest
+    steps:
+      - name: make package
+        run: |
+          mkdir -p q27/Sources/Q27
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Q27", targets: [.target(name: "Q27")])\n' > q27/Package.swift
+          printf 'public func half(_ x: Int) -> Int {\n  let y: String = x / 2\n  return y\n}\n' > q27/Sources/Q27/Q27.swift
+      - name: swift build
+        working-directory: q27
+        run: swift build
+  show:
+    needs: [cut, next]
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "${{ needs.cut.outputs.r }}"
+          echo "${{ needs.next.outputs.r }}"
