@@ -1,0 +1,21 @@
+name: qa39-clean
+on: workflow_dispatch
+jobs:
+  dirty:
+    runs-on: xenobox-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash {0}
+        run: |
+          echo junk > junk-${{ github.run_id }}.txt
+          mkdir -p junkdir && echo j > junkdir/f
+          echo "QA39-DIRTY ws=[$(ls -A | tr '\n' ',')]"
+  after:
+    needs: dirty
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "QA39-BEFORE ws=[$(ls -A | tr '\n' ',')]"
+      - uses: actions/checkout@v4
+      - shell: bash {0}
+        run: echo "QA39-AFTER ws=[$(ls -A | tr '\n' ',')] status=[$(git status --porcelain | tr '\n' ';')]"
