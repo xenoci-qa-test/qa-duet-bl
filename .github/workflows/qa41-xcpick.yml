@@ -1,0 +1,14 @@
+name: qa41-xcpick
+on: workflow_dispatch
+jobs:
+  pick:
+    runs-on: xenobox-macos-latest
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA41 apps=[$(ls -d /Applications/Xcode*.app 2>&1 | tr '\n' ',')]"
+          echo "QA41 devdir=[$DEVELOPER_DIR] exists=$(test -d "$DEVELOPER_DIR" && echo yes || echo no)"
+          echo "QA41 select=[$(xcode-select -p 2>&1)] used=[$(xcodebuild -version 2>&1 | tr '\n' ' ')]"
+          echo "QA41 swift=[$(swift --version 2>&1 | head -1)]"
