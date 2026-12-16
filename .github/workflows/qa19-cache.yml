@@ -1,0 +1,52 @@
+name: qa19-cache
+on: workflow_dispatch
+jobs:
+  first:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: apple/swift-collections
+          path: sc
+      - id: b
+        name: build
+        shell: bash {0}
+        run: |
+          cd sc
+          s=$(date +%s)
+          xcodebuild build -scheme swift-collections-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd COMPILATION_CACHE_ENABLE_CACHING=YES > b.log 2>&1; rc=$?
+          r="rc=$rc secs=$(( $(date +%s) - s )) res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)] hits=$(grep -ciE 'cache hit' b.log) err=[$(grep -m1 -E 'error:' b.log | cut -c1-120)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+  second:
+    needs: first
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 25
+    outputs:
+      r: ${{ steps.b.outputs.r }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: apple/swift-collections
+          path: sc
+      - id: b
+        name: build
+        shell: bash {0}
+        run: |
+          cd sc
+          s=$(date +%s)
+          xcodebuild build -scheme swift-collections-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd COMPILATION_CACHE_ENABLE_CACHING=YES > b.log 2>&1; rc=$?
+          r="rc=$rc secs=$(( $(date +%s) - s )) res=[$(grep -E 'BUILD (SUCCEEDED|FAILED)' b.log | tail -1)] hits=$(grep -ciE 'cache hit' b.log) err=[$(grep -m1 -E 'error:' b.log | cut -c1-120)]"
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+  show:
+    needs: [first, second]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: print
+        shell: bash {0}
+        run: |
+          echo "QA19C-FIRST ${{ needs.first.outputs.r }}"
+          echo "QA19C-SECOND ${{ needs.second.outputs.r }}"
