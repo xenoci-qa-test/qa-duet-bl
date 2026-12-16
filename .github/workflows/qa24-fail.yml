@@ -1,0 +1,33 @@
+name: qa24-fail
+on: workflow_dispatch
+jobs:
+  early:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA24-EARLY at $(date -u +%H:%M:%S)"
+          exit 3
+  test:
+    runs-on: xenobox-macos-latest
+    steps:
+      - name: make package
+        run: |
+          mkdir -p q24/Sources/Q24 q24/Tests/Q24Tests
+          cat > q24/Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Q24",
+            targets: [.target(name: "Q24"), .testTarget(name: "Q24Tests", dependencies: ["Q24"])])
+          EOF
+          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > q24/Sources/Q24/Q24.swift
+          cat > q24/Tests/Q24Tests/Q24Tests.swift <<'EOF'
+          import XCTest
+          @testable import Q24
+          final class Q24Tests: XCTestCase {
+            func testAddPasses() { XCTAssertEqual(add(1, 1), 2) }
+            func testAddDeliberatelyFails() { XCTAssertEqual(add(2, 2), 5, "QA24 deliberate failure") }
+          }
+          EOF
+      - name: swift test
+        working-directory: q24
+        run: swift test
