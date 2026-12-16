@@ -1,0 +1,27 @@
+name: qa29-net
+on: workflow_dispatch
+jobs:
+  n:
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [1, 2]
+    runs-on: xenobox-macos-latest
+    outputs:
+      r1: ${{ steps.b.outputs.r1 }}
+      r2: ${{ steps.b.outputs.r2 }}
+    steps:
+      - id: b
+        shell: bash {0}
+        run: |
+          out=""
+          for u in https://restcountries.com/v3.1/all?fields=name https://github.com; do
+            t=""
+            for i in 1 2 3 4 5; do
+              t="$t $(curl -s -o /dev/null -m 30 -w '%{http_code}/%{time_total}' "$u")"
+            done
+            out="$out [$(echo $u | cut -d/ -f3):$t]"
+          done
+          dns=$(dscacheutil -q host -a name restcountries.com | grep -m1 address)
+          r="QA29-N${{ matrix.k }} $out dns=[$dns]"
+          echo "$r"; echo "r${{ matrix.k }}=$r" >> $GITHUB_OUTPUT
