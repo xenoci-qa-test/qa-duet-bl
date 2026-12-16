@@ -1,0 +1,33 @@
+name: qa34-race
+on: workflow_dispatch
+jobs:
+  race:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          D=~/.xenoci-disk/qa34
+          mkdir -p $D
+          echo "QA34-RACE${{ matrix.n }} before=[$(ls $D | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          echo ${{ matrix.n }} > $D/r${{ github.run_id }}-n${{ matrix.n }}
+  c1:
+    needs: race
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA34-C1 kept=[$(ls ~/.xenoci-disk/qa34 2>&1 | grep ${{ github.run_id }} | tr '\n' ',')] all=[$(ls ~/.xenoci-disk/qa34 2>&1 | tr '\n' ',')]"
+  c2:
+    needs: c1
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 30
+          echo "QA34-C2 kept=[$(ls ~/.xenoci-disk/qa34 2>&1 | grep ${{ github.run_id }} | tr '\n' ',')] all=[$(ls ~/.xenoci-disk/qa34 2>&1 | tr '\n' ',')]"
