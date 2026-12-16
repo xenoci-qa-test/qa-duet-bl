@@ -1,0 +1,13 @@
+name: qa44-xcproj
+on: workflow_dispatch
+jobs:
+  p:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA44 root=[$(xcodebuild -version 2>/dev/null | head -1)] env_dev=[$DEVELOPER_DIR] xcran=[$XENO_XCODE_RAN]"
+          rm -rf q44 && git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui q44 && cd q44
+          echo "QA44 files=[$(ls -a | tr '\n' ',')] xcver=[$(cat .xcode-version 2>&1 | head -1)] swiftver=[$(cat .swift-version 2>&1 | head -1)]"
+          echo "QA44 inapp=[$(xcodebuild -version 2>/dev/null | head -1)] select=[$(xcode-select -p)] which=[$(which xcodebuild)]"
+          cd .. && echo "QA44 back=[$(xcodebuild -version 2>/dev/null | head -1)]"
