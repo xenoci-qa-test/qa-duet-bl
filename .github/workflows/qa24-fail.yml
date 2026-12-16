@@ -19,13 +19,13 @@ jobs:
           let package = Package(name: "Q24",
             targets: [.target(name: "Q24"), .testTarget(name: "Q24Tests", dependencies: ["Q24"])])
           EOF
-          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > q24/Sources/Q24/Q24.swift
+          echo 'public func sum2(_ a: Int, _ b: Int) -> Int { a + b }' > q24/Sources/Q24/Q24.swift
           cat > q24/Tests/Q24Tests/Q24Tests.swift <<'EOF'
           import XCTest
           @testable import Q24
           final class Q24Tests: XCTestCase {
-            func testAddPasses() { XCTAssertEqual(add(1, 1), 2) }
-            func testAddDeliberatelyFails() { XCTAssertEqual(add(2, 2), 5, "QA24 deliberate failure") }
+            func testSumPasses() { XCTAssertEqual(Q24.sum2(1, 1), 2) }
+            func testSumDeliberatelyFails() { XCTAssertEqual(Q24.sum2(2, 2), 5, "QA24 deliberate failure") }
           }
           EOF
       - name: swift test
