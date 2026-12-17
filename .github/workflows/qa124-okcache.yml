@@ -1,0 +1,31 @@
+name: qa124-okcache
+on:
+  workflow_dispatch:
+    inputs:
+      fail:
+        description: first job fails on purpose
+        default: "false"
+jobs:
+  first:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          s=$HOME/.xenoci-disk/qa124; mkdir -p "$s"
+          had=$(ls "$s/build" 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/apple/swift-collections src
+          t=$(date +%s); swift build --package-path src --scratch-path "$s/build" > /tmp/b.log 2>&1; rc=$?
+          echo "::notice::QA124 first fail=${{ inputs.fail }} had_cache=$had build_rc=$rc secs=$(( $(date +%s) - t )) size=[$(du -sh "$s/build" 2>/dev/null | cut -f1)] runner=$RUNNER_NAME"
+          [ "${{ inputs.fail }}" = "true" ] && exit 3 || exit 0
+  second:
+    needs: first
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          s=$HOME/.xenoci-disk/qa124; mkdir -p "$s"
+          had=$(ls "$s/build" 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/apple/swift-collections src
+          t=$(date +%s); swift build --package-path src --scratch-path "$s/build" > /tmp/b.log 2>&1; rc=$?
+          echo "::notice::QA124 second fail=${{ inputs.fail }} had_cache=$had build_rc=$rc secs=$(( $(date +%s) - t )) runner=$RUNNER_NAME"
