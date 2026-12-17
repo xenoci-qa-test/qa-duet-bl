@@ -1,0 +1,21 @@
+name: qa64-build
+on: workflow_dispatch
+jobs:
+  b:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash
+        run: |
+          set -e
+          P=~/.xenoci-disk/qa64/p
+          had=$(test -d $P/.build && echo yes || echo no)
+          mkdir -p $P/Sources/Q && cd $P
+          cat > Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Q", targets: [.executableTarget(name: "Q")])
+          EOF
+          printf 'let xs = (1...2000).map { $0 * 2 }\nprint("QA64 sum", xs.reduce(0, +))\n' > Sources/Q/main.swift
+          s=$(date +%s); swift build -c release 2>&1 | tail -3; e=$(( $(date +%s) - s ))
+          .build/release/Q
+          echo "QA64 had_build=$had build_secs=$e disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] at=$(date -u +%H:%M:%S)"
