@@ -1,0 +1,30 @@
+name: qa107-handoff
+on: workflow_dispatch
+jobs:
+  up:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          mkdir -p out
+          head -c 314572800 /dev/urandom > out/blob.bin
+          shasum -a 256 out/blob.bin | tee out/blob.sha
+          echo "QA107 up made at=$(date -u +%H:%M:%S)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa107-blob
+          path: out
+          compression-level: 0
+          retention-days: 1
+      - run: echo "QA107 up done at=$(date -u +%H:%M:%S)"
+  down:
+    needs: up
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "QA107 down start at=$(date -u +%H:%M:%S)"
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa107-blob
+          path: got
+      - run: |
+          echo "QA107 down got at=$(date -u +%H:%M:%S)"
+          cd got && shasum -a 256 -c blob.sha
