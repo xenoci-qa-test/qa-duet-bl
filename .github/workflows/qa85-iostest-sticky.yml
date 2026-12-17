@@ -1,0 +1,14 @@
+name: qa85-iostest-sticky
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa84; mkdir -p $d; cd $d
+          if [ -d app/.git ]; then echo "QA85 have=yes dd=$(du -sh dd 2>/dev/null | cut -f1)"; else echo "QA85 have=no"; git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app; fi
+          cd app; s=$(date +%s)
+          xcodebuild -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd CODE_SIGNING_ALLOWED=NO test 2>&1 | grep -E "Executed|TEST (SUCCEEDED|FAILED)|passed|failed" | tail -5
+          echo "QA85 test_secs=$(( $(date +%s) - s )) dd=$(du -sh $d/dd | cut -f1)"
