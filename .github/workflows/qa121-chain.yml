@@ -1,0 +1,29 @@
+name: qa121-chain
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa121; mkdir -p "$d"
+          echo "a $(date +%s)" > "$d/a-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA121 a wrote, sees=[$(ls $d | tr '\n' ' ')] runner=$RUNNER_NAME"
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa121; mkdir -p "$d"
+          seen=$(ls $d | tr '\n' ' ')
+          echo "b $(date +%s)" > "$d/b-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA121 b started_right_after_a sees=[$seen] runner=$RUNNER_NAME"
+  c:
+    needs: b
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa121; mkdir -p "$d"
+          echo "::notice::QA121 c sees=[$(ls $d | tr '\n' ' ')] want=[a-$GITHUB_RUN_ID b-$GITHUB_RUN_ID] runner=$RUNNER_NAME"
