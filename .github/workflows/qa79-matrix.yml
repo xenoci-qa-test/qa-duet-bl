@@ -1,0 +1,16 @@
+name: qa79-matrix
+on: workflow_dispatch
+jobs:
+  m:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        k: [a, b]
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa79; mkdir -p $d
+          echo "QA79 k=${{ matrix.k }} run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/${{ matrix.k }}-$GITHUB_RUN_ID
+          sleep 20
