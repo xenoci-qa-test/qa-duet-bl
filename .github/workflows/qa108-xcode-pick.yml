@@ -1,0 +1,19 @@
+name: qa108-xcode-pick
+on: workflow_dispatch
+jobs:
+  pick:
+    strategy:
+      fail-fast: false
+      matrix:
+        want: ["26.2", "26.5", "27.0"]
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA108 want=${{ matrix.want }}"
+          ls -d /Applications/Xcode*.app || true
+          cand=$(ls -d /Applications/Xcode_${{ matrix.want }}*.app /Applications/Xcode-${{ matrix.want }}*.app 2>/dev/null | head -1)
+          echo "QA108 candidate=${cand:-none}"
+          if [ -n "$cand" ]; then sudo xcode-select -s "$cand" || echo "QA108 select failed rc=$?"; fi
+          xcode-select -p
+          xcodebuild -version
+          echo "QA108 want=${{ matrix.want }} got=$(xcodebuild -version | head -1)"
