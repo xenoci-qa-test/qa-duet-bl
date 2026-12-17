@@ -1,0 +1,18 @@
+name: qa87-failfast
+on: workflow_dispatch
+jobs:
+  m:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: true
+      matrix:
+        k: [x, y]
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa87; mkdir -p $d
+          echo "QA87 k=${{ matrix.k }} run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/${{ matrix.k }}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+          if [ "${{ matrix.k }}" = y ]; then sleep 5; echo "QA87 y fails on purpose"; exit 4; fi
+          sleep 60; echo "QA87 x should be cancelled before this"
