@@ -1,0 +1,16 @@
+name: qa112-wide
+on: workflow_dispatch
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - name: hold
+        run: |
+          echo "QA112 n=${{ matrix.n }} start=$(date -u +%H:%M:%S) cpu=$(sysctl -n machdep.cpu.brand_string) mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB"
+          sleep 60
+          echo "QA112 n=${{ matrix.n }} done=$(date -u +%H:%M:%S)"
