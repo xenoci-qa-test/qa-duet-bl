@@ -1,0 +1,24 @@
+name: qa77-net
+on: workflow_dispatch
+jobs:
+  n:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: |
+          for u in https://restcountries.com/v3.1/all?fields=name https://restcountries.com/v2/all https://github.com https://www.apple.com https://example.com; do
+            curl -s -o /dev/null -m 20 -w "QA77 url=$u code=%{http_code} secs=%{time_total}\n" "$u" || echo "QA77 url=$u failed rc=$?"
+          done
+          echo "QA77 proxy=[${HTTPS_PROXY:-none}]" | sed 's#//.*@#//***@#'
+      - shell: bash
+        run: |
+          cd $RUNNER_TEMP
+          git clone --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          xcrun simctl boot "iPhone 17" || true
+          xcrun simctl privacy "iPhone 17" grant all com.swiftui.CountriesSwiftUI || echo "QA77 grant failed"
+          set -o pipefail
+          xcodebuild test -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -only-testing:UnitTests/WebRepositoryTests -only-testing:UnitTests/CountriesWebRepositoryTests 2>&1 | tail -25
