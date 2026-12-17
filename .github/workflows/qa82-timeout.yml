@@ -1,0 +1,14 @@
+name: qa82-timeout
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa82; mkdir -p $d
+          echo "QA82 run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] start=$(date -u +%H:%M:%S)"
+          touch $d/t-$GITHUB_RUN_ID
+          sleep 150
+          echo "QA82 should not reach here"
