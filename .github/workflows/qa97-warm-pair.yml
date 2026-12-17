@@ -1,0 +1,23 @@
+name: qa97-warm-pair
+on: workflow_dispatch
+jobs:
+  b:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [one, two]
+    steps:
+      - name: warm build on shared repo disk
+        run: |
+          d=~/.xenoci-disk/qa96; cd $d 2>/dev/null || { echo "QA97 k=${{ matrix.k }} no disk"; mkdir -p $d; cd $d; }
+          echo "QA97 k=${{ matrix.k }} runner=$RUNNER_NAME have=[$(ls | tr '\n' ,)] dd=$(du -sh dd 2>/dev/null | cut -f1) at=$(date -u +%H:%M:%S)"
+          [ -d app/.git ] || git clone --quiet --depth 1 https://github.com/nalexn/clean-architecture-swiftui.git app
+          cd app; p=$(ls -d *.xcodeproj | head -1)
+          t0=$(date +%s); rc=0
+          xcodebuild -project "$p" -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd build-for-testing -quiet || rc=$?
+          t1=$(date +%s)
+          touch $d/qa97-${{ matrix.k }}-$GITHUB_RUN_ID
+          echo "QA97 k=${{ matrix.k }} rc=$rc build_secs=$((t1-t0)) dd=$(du -sh $d/dd | cut -f1)"
+          exit $rc
