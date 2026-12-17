@@ -1,0 +1,19 @@
+name: qa119-sticky
+on: workflow_dispatch
+jobs:
+  sticky:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: look for leftovers
+        run: |
+          echo "QA119 start=$(date -u +%H:%M:%S) run=$GITHUB_RUN_ID pwd=$PWD"
+          echo "QA119 runner=$RUNNER_NAME"
+          if [ -f qa119-marker.txt ]; then echo "QA119 found_marker=$(cat qa119-marker.txt)"; else echo "QA119 found_marker=none"; fi
+          ls -d qa118-swift qa118-syntax qa116 2>/dev/null | sed 's/^/QA119 leftover=/' || true
+          ls -d ~/Library/Developer/Xcode/DerivedData/* 2>/dev/null | head -5 | sed 's/^/QA119 derived=/' || true
+          df -h . | tail -1
+      - name: leave marker
+        run: |
+          echo "$GITHUB_RUN_ID at $(date -u +%H:%M:%S)" > qa119-marker.txt
+          echo "QA119 wrote marker"
