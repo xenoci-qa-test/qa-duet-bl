@@ -1,0 +1,19 @@
+name: qa93-selfdrive
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+jobs:
+  drive:
+    runs-on: xenobox-macos-latest
+    steps:
+      - name: rerun qa87 and double-dispatch qa88
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          echo "QA93 start=$(date -u +%H:%M:%S)"
+          gh api -X POST repos/$R/actions/runs/49987519056/rerun-failed-jobs && echo "QA93 rerun qa87 ok" || echo "QA93 rerun qa87 FAILED"
+          gh workflow run qa88-supersede.yml -R $R && echo "QA93 qa88 #1 at=$(date -u +%H:%M:%S)"
+          sleep 5
+          gh workflow run qa88-supersede.yml -R $R && echo "QA93 qa88 #2 at=$(date -u +%H:%M:%S)"
