@@ -1,0 +1,12 @@
+name: qa105-biglog
+on: workflow_dispatch
+jobs:
+  noisy:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA105 start=$(date -u +%H:%M:%S)"
+          for i in $(seq 1 200000); do echo "QA105 line $i padding-padding-padding-padding"; done
+          echo "QA105 printed=200000 at=$(date -u +%H:%M:%S)"
+          echo "::error file=App/Main.swift,line=42::QA105 real failure is here"
+          exit 9
