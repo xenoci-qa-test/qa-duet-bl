@@ -1,0 +1,34 @@
+name: qa71-test
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - shell: bash {0}
+        run: |
+          set -e
+          d=$RUNNER_TEMP/qa71 && rm -rf $d && mkdir -p $d/Sources/Calc $d/Tests/CalcTests && cd $d
+          cat > Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc", targets: [
+            .target(name: "Calc"),
+            .testTarget(name: "CalcTests", dependencies: ["Calc"])
+          ])
+          EOF
+          cat > Sources/Calc/Calc.swift <<'EOF'
+          public func add(_ a: Int, _ b: Int) -> Int { a + b }
+          EOF
+          cat > Tests/CalcTests/CalcTests.swift <<'EOF'
+          import XCTest
+          @testable import Calc
+          final class CalcTests: XCTestCase {
+            func testAddPasses() { XCTAssertEqual(add(2, 2), 4) }
+            func testAddFailsOnPurpose() { XCTAssertEqual(add(2, 2), 5, "QA71 intentional failure") }
+          }
+          EOF
+          s=$(date +%s)
+          swift test 2>&1 | tail -20
+          echo "QA71 secs=$(( $(date +%s) - s ))"
+          exit ${PIPESTATUS[0]}
