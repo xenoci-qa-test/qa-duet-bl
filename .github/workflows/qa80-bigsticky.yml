@@ -1,0 +1,16 @@
+name: qa80-bigsticky
+on: workflow_dispatch
+jobs:
+  b:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa80; mkdir -p $d; cd $d
+          s=$(date +%s)
+          if [ -d tca/.git ]; then echo "QA80 have=yes"; git -C tca fetch --depth 1 -q origin main && git -C tca reset -q --hard FETCH_HEAD; else echo "QA80 have=no"; git clone -q --depth 1 https://github.com/pointfreeco/swift-composable-architecture tca; fi
+          echo "QA80 fetch_secs=$(( $(date +%s) - s )) size=$(du -sh tca | cut -f1)"
+          cd tca; s=$(date +%s)
+          swift build 2>&1 | tail -3
+          echo "QA80 build_secs=$(( $(date +%s) - s )) build_dir=$(du -sh .build | cut -f1)"
