@@ -1,0 +1,15 @@
+name: qa117-cancel
+on: workflow_dispatch
+concurrency:
+  group: qa117
+  cancel-in-progress: true
+jobs:
+  long:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: wait
+        run: |
+          echo "QA117 start=$(date -u +%H:%M:%S) run=$GITHUB_RUN_ID"
+          for i in $(seq 1 18); do echo "QA117 tick=$i at=$(date -u +%H:%M:%S)"; sleep 10; done
+          echo "QA117 done=$(date -u +%H:%M:%S)"
