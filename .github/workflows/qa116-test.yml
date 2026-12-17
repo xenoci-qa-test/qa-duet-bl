@@ -1,0 +1,32 @@
+name: qa116-test
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: make package
+        run: |
+          echo "QA116 start=$(date -u +%H:%M:%S)"
+          mkdir -p qa116/Sources/Calc qa116/Tests/CalcTests
+          cat > qa116/Package.swift <<'EOF'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc",
+            targets: [.target(name: "Calc"), .testTarget(name: "CalcTests", dependencies: ["Calc"])])
+          EOF
+          printf 'public func add(_ a: Int, _ b: Int) -> Int { a + b }\n' > qa116/Sources/Calc/Calc.swift
+          cat > qa116/Tests/CalcTests/CalcTests.swift <<'EOF'
+          import XCTest
+          @testable import Calc
+          final class CalcTests: XCTestCase {
+              func testAddPasses() { XCTAssertEqual(add(1, 2), 3) }
+              func testAddFails() { XCTAssertEqual(add(2, 2), 5, "QA116 expected failure") }
+          }
+          EOF
+      - name: swift test
+        working-directory: qa116
+        run: |
+          t0=$(date +%s)
+          swift test
+          echo "QA116 test_seconds=$(( $(date +%s) - t0 ))"
