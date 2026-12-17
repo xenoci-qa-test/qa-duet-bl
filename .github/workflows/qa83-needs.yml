@@ -1,0 +1,22 @@
+name: qa83-needs
+on: workflow_dispatch
+jobs:
+  one:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa83; mkdir -p $d
+          echo "QA83 job=one run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/one-$GITHUB_RUN_ID
+  two:
+    needs: one
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa83; mkdir -p $d
+          echo "QA83 job=two run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/two-$GITHUB_RUN_ID
