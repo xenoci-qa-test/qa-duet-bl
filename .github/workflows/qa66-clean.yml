@@ -1,0 +1,11 @@
+name: qa66-clean
+on: workflow_dispatch
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA66-C before have=[$(ls -la ~/.xenoci-disk/qa66 2>/dev/null | grep big | awk '{print $5}')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"
+          rm -rf ~/.xenoci-disk/qa66
+          echo "QA66-C after disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"

@@ -1,0 +1,12 @@
+name: qa66-bigwrite
+on: workflow_dispatch
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          s=$(date +%s)
+          mkdir -p ~/.xenoci-disk/qa66
+          dd if=/dev/urandom of=~/.xenoci-disk/qa66/big.bin bs=1m count=1500 2>&1 | tail -1
+          echo "QA66 wrote secs=$(( $(date +%s) - s )) disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] end_at=$(date -u +%H:%M:%S)"
