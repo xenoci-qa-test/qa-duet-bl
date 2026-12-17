@@ -1,0 +1,18 @@
+name: qa86-iostest-serial
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa84; mkdir -p $d; cd $d
+          if [ -d app/.git ]; then echo "QA86 have=yes dd=$(du -sh dd 2>/dev/null | cut -f1)"; else echo "QA86 have=no"; git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app; fi
+          rm -rf $d/r.xcresult
+          cd app; s=$(date +%s); rc=0
+          xcodebuild -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd -resultBundlePath $d/r.xcresult -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test > $d/test.log 2>&1 || rc=$?
+          grep -E "error:|recorded an issue|failed|TEST (SUCCEEDED|FAILED)" $d/test.log | grep -v " passed " | head -30 || true
+          xcrun xcresulttool get test-results summary --path $d/r.xcresult 2>/dev/null | head -60 || true
+          echo "QA86 rc=$rc test_secs=$(( $(date +%s) - s )) dd=$(du -sh $d/dd | cut -f1)"
+          exit $rc
