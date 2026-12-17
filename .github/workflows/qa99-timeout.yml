@@ -1,0 +1,14 @@
+name: qa99-timeout
+on: workflow_dispatch
+jobs:
+  slow:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - name: mark and wait
+        run: |
+          d=~/.xenoci-disk/qa99; mkdir -p $d
+          echo "QA99 run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/t-$GITHUB_RUN_ID
+          sleep 90
+          echo "QA99 not timed out"
