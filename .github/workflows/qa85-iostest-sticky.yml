@@ -11,8 +11,8 @@ jobs:
           if [ -d app/.git ]; then echo "QA85 have=yes dd=$(du -sh dd 2>/dev/null | cut -f1)"; else echo "QA85 have=no"; git clone -q --depth 1 https://github.com/nalexn/clean-architecture-swiftui app; fi
           xcrun simctl boot "iPhone 17" 2>/dev/null || true
           xcrun simctl privacy "iPhone 17" grant all com.github.nalexn.CountriesSwiftUI 2>&1 | tail -1 || true
-          cd app; s=$(date +%s); set +o pipefail
-          xcodebuild -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd CODE_SIGNING_ALLOWED=NO test > $d/test.log 2>&1; rc=$?
-          grep -E "failed|error:|Executed|TEST (SUCCEEDED|FAILED)" $d/test.log | grep -v " passed " | tail -20
+          cd app; s=$(date +%s); rc=0
+          xcodebuild -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd CODE_SIGNING_ALLOWED=NO test > $d/test.log 2>&1 || rc=$?
+          grep -E "failed|error:|Executed|TEST (SUCCEEDED|FAILED)" $d/test.log | grep -v " passed " | tail -20 || true
           echo "QA85 rc=$rc test_secs=$(( $(date +%s) - s )) dd=$(du -sh $d/dd | cut -f1)"
           exit $rc
