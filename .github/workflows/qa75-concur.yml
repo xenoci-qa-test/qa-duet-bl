@@ -1,0 +1,15 @@
+name: qa75-concur
+on: workflow_dispatch
+concurrency:
+  group: qa75
+  cancel-in-progress: true
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - shell: bash
+        run: |
+          echo "QA75 start run=$GITHUB_RUN_ID at=$(date -u +%H:%M:%S)"
+          sleep 90
+          echo "QA75 done run=$GITHUB_RUN_ID at=$(date -u +%H:%M:%S)"
