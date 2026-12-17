@@ -1,0 +1,24 @@
+name: qa98-testfail
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: build
+        run: |
+          d=~/.xenoci-disk/qa96; mkdir -p $d
+          [ -d $d/app/.git ] || git clone --depth 1 https://github.com/nalexn/clean-architecture-swiftui $d/app
+          p=$(ls -d $d/app/*.xcodeproj | head -1)
+          t0=$(date +%s); rc=0
+          xcodebuild -project "$p" -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd build-for-testing -quiet || rc=$?
+          echo "QA98 build rc=$rc secs=$(( $(date +%s)-t0 )) have=$(ls $d | tr '\n' ',')"
+          touch $d/qa98-$GITHUB_RUN_ID
+          exit $rc
+      - name: failing test
+        run: |
+          d=~/.xenoci-disk/qa96; p=$(ls -d $d/app/*.xcodeproj | head -1); rc=0
+          xcodebuild -project "$p" -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath $d/dd test-without-building -parallel-testing-enabled NO -only-testing:UnitTests/CountriesListTests/listRefresh -quiet || rc=$?
+          echo "QA98 test rc=$rc"
+          if [ $rc -eq 0 ]; then echo "::error::QA98 intended failure (test passed, failing on purpose)"; exit 3; fi
+          exit $rc
