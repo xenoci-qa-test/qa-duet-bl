@@ -1,0 +1,14 @@
+name: qa73-chain
+on: workflow_dispatch
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - shell: bash
+        run: |
+          f=~/.xenoci-disk/qa73/count
+          mkdir -p ~/.xenoci-disk/qa73
+          n=$(cat $f 2>/dev/null || echo 0)
+          echo $((n+1)) > $f
+          echo "QA73 run=$GITHUB_RUN_ID prev=$n now=$((n+1)) at=$(date -u +%H:%M:%S)"
