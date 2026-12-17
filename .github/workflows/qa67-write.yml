@@ -1,0 +1,16 @@
+name: qa67-write
+on: workflow_dispatch
+jobs:
+  w:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA67 start df=[$(df -h ~/.xenoci-disk | tail -1)] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)] qa66=[$(du -sh ~/.xenoci-disk/qa66 2>/dev/null | cut -f1)]"
+          mkdir -p ~/.xenoci-disk/qa67
+          for i in 1 2 3; do
+            s=$(date +%s)
+            dd if=/dev/zero of=~/.xenoci-disk/qa67/p$i.bin bs=1m count=100 2>&1 | tail -1
+            echo "QA67 part=$i secs=$(( $(date +%s) - s )) df=[$(df -h ~/.xenoci-disk | tail -1 | awk '{print $4}')] at=$(date -u +%H:%M:%S)"
+          done
