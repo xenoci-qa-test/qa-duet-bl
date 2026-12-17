@@ -1,0 +1,13 @@
+name: qa104-supersede
+on: workflow_dispatch
+concurrency:
+  group: qa104
+  cancel-in-progress: true
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA104 run=${{ github.run_id }} start=$(date -u +%H:%M:%S)"
+          sleep 90
+          echo "QA104 run=${{ github.run_id }} done=$(date -u +%H:%M:%S)"
