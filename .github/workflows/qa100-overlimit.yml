@@ -1,0 +1,14 @@
+name: qa100-overlimit
+on: workflow_dispatch
+jobs:
+  fill:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: write 500MB
+        run: |
+          d=~/.xenoci-disk/qa100; mkdir -p $d
+          echo "QA100 run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] du=$(du -sh ~/.xenoci-disk | cut -f1) df=$(df -h ~ | tail -1 | awk '{print $4}')"
+          if [ ! -f $d/blob ]; then mkfile -n 500m $d/blob; head -c 524288000 /dev/urandom > $d/blob; fi
+          touch $d/m-$GITHUB_RUN_ID
+          echo "QA100 after du=$(du -sh ~/.xenoci-disk | cut -f1) blob=$(ls -la $d/blob | awk '{print $5}')"
