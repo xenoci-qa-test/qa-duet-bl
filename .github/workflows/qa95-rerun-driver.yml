@@ -1,0 +1,24 @@
+name: qa95-rerun-driver
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+jobs:
+  drive:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: dispatch, wait, rerun, wait, dispatch again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          set +e
+          gh workflow run qa94-flaky.yml -R $R; sleep 8
+          id=$(gh run list -R $R -w qa94-flaky.yml -L 1 --json databaseId -q '.[0].databaseId')
+          echo "QA95 run1=$id"
+          gh run watch $id -R $R --interval 10 >/dev/null; echo "QA95 attempt1=$(gh run view $id -R $R --json conclusion -q .conclusion)"
+          gh run rerun $id -R $R --failed && echo "QA95 rerun requested at=$(date -u +%H:%M:%S)"
+          sleep 8; gh run watch $id -R $R --interval 10 >/dev/null
+          echo "QA95 attempt2=$(gh run view $id -R $R --json conclusion,attempt -q '.conclusion+" attempt="+(.attempt|tostring)')"
+          gh workflow run qa94-flaky.yml -R $R && echo "QA95 fresh run dispatched"

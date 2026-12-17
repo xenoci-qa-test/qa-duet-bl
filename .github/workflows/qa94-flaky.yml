@@ -1,0 +1,14 @@
+name: qa94-flaky
+on: workflow_dispatch
+jobs:
+  f:
+    runs-on: xenobox-macos-latest
+    steps:
+      - name: fail first attempt, pass on rerun
+        run: |
+          d=~/.xenoci-disk/qa94; mkdir -p $d
+          echo "QA94 run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT have=[$(ls $d | tr '\n' ,)] at=$(date -u +%H:%M:%S)"
+          touch $d/a$GITHUB_RUN_ATTEMPT-$GITHUB_RUN_ID
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ] && [ ! -f $d/done-once ]; then echo "QA94 failing on purpose"; exit 3; fi
+          touch $d/done-once
+          echo "QA94 pass"
