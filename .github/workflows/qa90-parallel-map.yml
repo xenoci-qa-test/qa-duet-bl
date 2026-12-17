@@ -1,0 +1,21 @@
+name: qa90-parallel-map
+on: workflow_dispatch
+jobs:
+  p10:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: echo "QA90 job=p10 runner=$RUNNER_NAME start=$(date -u +%H:%M:%S)"; sleep 10; echo "QA90 p10 end=$(date -u +%H:%M:%S)"
+  p30:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: echo "QA90 job=p30 runner=$RUNNER_NAME start=$(date -u +%H:%M:%S)"; sleep 30; echo "QA90 p30 end=$(date -u +%H:%M:%S)"
+  p50:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: echo "QA90 job=p50 runner=$RUNNER_NAME start=$(date -u +%H:%M:%S)"; sleep 50; echo "QA90 p50 end=$(date -u +%H:%M:%S)"
