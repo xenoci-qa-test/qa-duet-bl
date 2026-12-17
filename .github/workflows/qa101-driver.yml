@@ -1,0 +1,36 @@
+name: qa101-driver
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+jobs:
+  drive:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - name: dispatch, cancel, rerun all
+        run: |
+          gh workflow run qa101-target.yml -R $R
+          sleep 8
+          id=$(gh run list -R $R -w qa101-target.yml -L 1 --json databaseId -q '.[0].databaseId')
+          echo "QA101 target=$id"
+          for i in $(seq 1 30); do
+            n=$(gh run view $id -R $R --json jobs -q '[.jobs[]|select(.status=="in_progress")]|length')
+            [ "$n" = "2" ] && break; sleep 3
+          done
+          echo "QA101 in_progress=$n at=$(date -u +%H:%M:%S)"
+          sleep 10
+          gh run cancel $id -R $R
+          echo "QA101 cancel sent at=$(date -u +%H:%M:%S)"
+          for i in $(seq 1 40); do
+            s=$(gh run view $id -R $R --json status -q .status)
+            [ "$s" = "completed" ] && break; sleep 3
+          done
+          echo "QA101 attempt1 status=$s conclusion=$(gh run view $id -R $R --json conclusion -q .conclusion)"
+          gh run rerun $id -R $R && echo "QA101 rerun all requested at=$(date -u +%H:%M:%S)"
+          sleep 10
+          gh run watch $id -R $R --exit-status >/dev/null 2>&1; echo "QA101 attempt2 rc=$?"
+          gh run view $id -R $R --json attempt,conclusion,jobs -q '"attempt=\(.attempt) conclusion=\(.conclusion) jobs=\([.jobs[]|.name+":"+.conclusion]|join(","))"'
