@@ -1,0 +1,20 @@
+name: qa76-iostest
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: |
+          cd $RUNNER_TEMP
+          s=$(date +%s)
+          git clone --depth 1 https://github.com/nalexn/clean-architecture-swiftui app
+          cd app
+          echo "QA76 clone_secs=$(( $(date +%s) - s ))"
+          xcrun simctl list devices available | grep -m3 "iPhone 17"
+          s=$(date +%s)
+          set -o pipefail
+          xcodebuild test -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI \
+            -destination 'platform=iOS Simulator,name=iPhone 17' 2>&1 | tail -30
+          echo "QA76 test_secs=$(( $(date +%s) - s ))"
