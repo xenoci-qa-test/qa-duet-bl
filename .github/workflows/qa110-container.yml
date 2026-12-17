@@ -1,0 +1,17 @@
+name: qa110-container
+on: workflow_dispatch
+jobs:
+  svc:
+    runs-on: xenobox-macos-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - run: echo "QA110 reached steps at=$(date -u +%H:%M:%S)"
+  dock:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          which docker || echo "QA110 no docker"
+          docker version || echo "QA110 docker rc=$?"
