@@ -1,0 +1,9 @@
+name: qa102-migrated
+on: workflow_dispatch
+jobs:
+  ios:
+    runs-on: xenobox-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - run: echo "QA102 run=${{ github.run_id }} os=$(sw_vers -productVersion) arch=$(uname -m)"
