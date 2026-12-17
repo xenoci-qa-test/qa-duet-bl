@@ -1,0 +1,9 @@
+name: qa63-read
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA63-R qa63=[$(ls ~/.xenoci-disk/qa63 2>/dev/null | tr '\n' ',')] disk=[$(du -sh ~/.xenoci-disk 2>/dev/null | cut -f1)]"

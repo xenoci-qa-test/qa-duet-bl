@@ -1,0 +1,15 @@
+name: qa63-matrix
+on: workflow_dispatch
+jobs:
+  m:
+    runs-on: xenobox-macos-latest
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA63 n=${{ matrix.n }} start at=$(date -u +%H:%M:%S) qa63=[$(ls ~/.xenoci-disk/qa63 2>/dev/null | tr '\n' ',')]"
+          mkdir -p ~/.xenoci-disk/qa63 && echo m > ~/.xenoci-disk/qa63/m${{ matrix.n }}-$GITHUB_RUN_ID
+          sleep $(( ${{ matrix.n }} * 10 ))
+          echo "QA63 n=${{ matrix.n }} end at=$(date -u +%H:%M:%S)"
