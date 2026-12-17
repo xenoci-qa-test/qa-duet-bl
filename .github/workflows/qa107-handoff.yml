@@ -7,7 +7,7 @@ jobs:
       - run: |
           mkdir -p out
           head -c 314572800 /dev/urandom > out/blob.bin
-          shasum -a 256 out/blob.bin | tee out/blob.sha
+          (cd out && shasum -a 256 blob.bin > blob.sha)
           echo "QA107 up made at=$(date -u +%H:%M:%S)"
       - uses: actions/upload-artifact@v4
         with:
