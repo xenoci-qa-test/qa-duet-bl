@@ -1,0 +1,16 @@
+name: qa88-supersede
+on: workflow_dispatch
+concurrency:
+  group: qa88
+  cancel-in-progress: true
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa88; mkdir -p $d
+          echo "QA88 run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/s-$GITHUB_RUN_ID
+          sleep 45; echo "QA88 done run=$GITHUB_RUN_ID at=$(date -u +%H:%M:%S)"
