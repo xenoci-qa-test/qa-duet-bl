@@ -1,0 +1,14 @@
+name: qa81-rerun
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa81; mkdir -p $d
+          echo "QA81 run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/a$GITHUB_RUN_ATTEMPT-$GITHUB_RUN_ID
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then echo "QA81 fail on purpose"; exit 3; fi
+          echo "QA81 ok"
