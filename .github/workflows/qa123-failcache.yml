@@ -1,0 +1,26 @@
+name: qa123-failcache
+on: workflow_dispatch
+jobs:
+  first:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          s=$HOME/.xenoci-disk/qa123; mkdir -p "$s"
+          had=$(ls "$s/build" 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/apple/swift-collections src
+          t=$(date +%s); swift build --package-path src --scratch-path "$s/build" > /tmp/b.log 2>&1; rc=$?
+          echo "::notice::QA123 first had_cache=$had build_rc=$rc secs=$(( $(date +%s) - t )) size=[$(du -sh "$s/build" 2>/dev/null | cut -f1)] runner=$RUNNER_NAME"
+          echo "QA123 now failing on purpose (like a red test after a good build)"; exit 3
+  second:
+    needs: first
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          s=$HOME/.xenoci-disk/qa123; mkdir -p "$s"
+          had=$(ls "$s/build" 2>/dev/null | wc -l | tr -d ' ')
+          git clone -q --depth 1 https://github.com/apple/swift-collections src
+          t=$(date +%s); swift build --package-path src --scratch-path "$s/build" > /tmp/b.log 2>&1; rc=$?
+          echo "::notice::QA123 second had_cache=$had build_rc=$rc secs=$(( $(date +%s) - t )) runner=$RUNNER_NAME"
