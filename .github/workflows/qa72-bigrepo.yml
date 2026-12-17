@@ -1,0 +1,15 @@
+name: qa72-bigrepo
+on: workflow_dispatch
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          cd $RUNNER_TEMP && rm -rf s1 s2
+          s=$(date +%s); git clone --depth 1 -q https://github.com/swiftlang/swift-syntax.git s1
+          echo "QA72 shallow secs=$(( $(date +%s) - s )) size=$(du -sh s1 | cut -f1)"
+          s=$(date +%s); git clone -q https://github.com/swiftlang/swift-syntax.git s2
+          echo "QA72 full secs=$(( $(date +%s) - s )) size=$(du -sh s2 | cut -f1) commits=$(git -C s2 rev-list --count HEAD)"
+          echo "QA72 git=$(command -v git) $(git --version)"
