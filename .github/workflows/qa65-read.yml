@@ -1,0 +1,9 @@
+name: qa65-read
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "QA65-R qa65=[$(ls ~/.xenoci-disk/qa65 2>/dev/null | tr '\n' ',')] qa64=[$(test -d ~/.xenoci-disk/qa64/p/.build && echo yes || echo no)]"

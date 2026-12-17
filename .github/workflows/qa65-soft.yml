@@ -1,0 +1,17 @@
+name: qa65-soft
+on: workflow_dispatch
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa65 && echo s > ~/.xenoci-disk/qa65/s-$GITHUB_RUN_ID
+          echo "QA65 wrote at=$(date -u +%H:%M:%S)"
+      - continue-on-error: true
+        shell: bash {0}
+        run: |
+          echo "QA65 failing step"
+          exit 3
+      - shell: bash {0}
+        run: echo "QA65 after at=$(date -u +%H:%M:%S)"
