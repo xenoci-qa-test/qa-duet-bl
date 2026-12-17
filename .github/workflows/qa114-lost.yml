@@ -6,11 +6,15 @@ jobs:
     timeout-minutes: 6
     steps:
       - name: kill runner
+        shell: bash {0}
         run: |
           echo "QA114 start=$(date -u +%H:%M:%S)"
-          ps -axo pid,ppid,user,comm | grep -i -E 'runner|listener|worker' | grep -v grep || true
+          W=$(pgrep -f Runner.Worker | head -1)
+          L=$(ps -o ppid= -p "$W" | tr -d ' ')
+          echo "QA114 worker=$W listener=$L"
+          ps -o pid,ppid,user,comm -p "$L"
           sleep 15
-          echo "QA114 killing listener at=$(date -u +%H:%M:%S)"
-          pkill -9 -i -f listener; echo "QA114 pkill rc=$?"
+          echo "QA114 killing $L at=$(date -u +%H:%M:%S)"
+          kill -9 "$L"; echo "QA114 kill rc=$?"
           sleep 60
           echo "QA114 still alive at=$(date -u +%H:%M:%S)"
