@@ -1,0 +1,23 @@
+name: qa111-leftover
+on: workflow_dispatch
+jobs:
+  look:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: read old markers
+        run: |
+          echo "QA111 run=$GITHUB_RUN_ID at=$(date -u +%H:%M:%S) host=$(hostname) pwd=$PWD"
+          for f in "$HOME/qa111-marker" /tmp/qa111-marker "$RUNNER_TEMP/qa111-marker" "$GITHUB_WORKSPACE/qa111-marker"; do
+            if [ -f "$f" ]; then echo "QA111 FOUND $f: $(cat "$f")"; else echo "QA111 none $f"; fi
+          done
+          defaults read com.qa111.test seen 2>/dev/null && echo "QA111 FOUND defaults" || echo "QA111 none defaults"
+          security find-generic-password -s qa111 2>/dev/null >/dev/null && echo "QA111 FOUND keychain" || echo "QA111 none keychain"
+      - name: write new markers
+        run: |
+          for f in "$HOME/qa111-marker" /tmp/qa111-marker "$RUNNER_TEMP/qa111-marker" "$GITHUB_WORKSPACE/qa111-marker"; do
+            echo "run=$GITHUB_RUN_ID" > "$f"
+          done
+          defaults write com.qa111.test seen "run=$GITHUB_RUN_ID"
+          security add-generic-password -s qa111 -a qa111 -w notasecret -U 2>/dev/null || echo "QA111 keychain write failed"
+          echo "QA111 wrote at=$(date -u +%H:%M:%S)"
