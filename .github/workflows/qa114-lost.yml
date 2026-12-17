@@ -1,0 +1,15 @@
+name: qa114-lost
+on: workflow_dispatch
+jobs:
+  lost:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: kill runner
+        run: |
+          echo "QA114 start=$(date -u +%H:%M:%S)"
+          sleep 15
+          echo "QA114 killing listener at=$(date -u +%H:%M:%S)"
+          pkill -9 -f Runner.Listener || echo "QA114 pkill rc=$?"
+          sleep 60
+          echo "QA114 still alive at=$(date -u +%H:%M:%S)"
