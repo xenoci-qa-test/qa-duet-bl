@@ -1,0 +1,13 @@
+name: qa70-timeout
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa70 && echo t > ~/.xenoci-disk/qa70/t-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+          echo "QA70 attempt=$GITHUB_RUN_ATTEMPT have=[$(ls ~/.xenoci-disk/qa70 | tr '\n' ',')] start=$(date -u +%H:%M:%S)"
+          sleep 120
+          echo "QA70 should not reach here"
