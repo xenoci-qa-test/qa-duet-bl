@@ -1,0 +1,28 @@
+name: qa89-jobsupersede
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    concurrency:
+      group: qa89-${{ github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - shell: bash
+        run: |
+          d=~/.xenoci-disk/qa89; mkdir -p $d
+          echo "QA89 job=a run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/a-$GITHUB_RUN_ID; sleep 90; echo "QA89 a not cancelled"
+  b:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    concurrency:
+      group: qa89-${{ github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - shell: bash
+        run: |
+          sleep 20
+          d=~/.xenoci-disk/qa89; mkdir -p $d
+          echo "QA89 job=b run=$GITHUB_RUN_ID have=[$(ls $d | tr '\n' ',')] at=$(date -u +%H:%M:%S)"
+          touch $d/b-$GITHUB_RUN_ID; echo "QA89 b done"
