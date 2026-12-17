@@ -1,0 +1,17 @@
+name: qa68-rand
+on: workflow_dispatch
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p ~/.xenoci-disk/qa68
+          for n in 10 100 300; do
+            s=$(date +%s)
+            dd if=/dev/urandom of=~/.xenoci-disk/qa68/r$n.bin bs=1m count=$n 2>&1 | tail -1
+            echo "QA68 mb=$n secs=$(( $(date +%s) - s )) at=$(date -u +%H:%M:%S)"
+          done
+          echo "QA68 tmp test"
+          s=$(date +%s); dd if=/dev/urandom of=/tmp/qa68.bin bs=1m count=300 2>&1 | tail -1; echo "QA68 tmp secs=$(( $(date +%s) - s ))"
