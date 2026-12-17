@@ -1,0 +1,15 @@
+name: qa115-fail
+on: workflow_dispatch
+jobs:
+  fail:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: compile error
+        run: |
+          echo "QA115 start=$(date -u +%H:%M:%S)"
+          mkdir -p qa115
+          printf 'let x: Int = "text"\nprint(x)\n' > qa115/Bad.swift
+          swiftc qa115/Bad.swift -o qa115/bad
+      - name: never runs
+        run: echo "QA115 should not print"
