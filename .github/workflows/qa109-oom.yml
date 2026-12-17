@@ -1,0 +1,25 @@
+name: qa109-oom
+on: workflow_dispatch
+jobs:
+  eat:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [a, b]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "QA109 n=${{ matrix.n }} mem=$(sysctl -n hw.memsize) at=$(date -u +%H:%M:%S)"
+          python3 - <<'PY'
+          import time, sys
+          keep = []
+          for gb in range(1, 13):
+              keep.append(bytearray(1024**3))
+              for i in range(0, len(keep[-1]), 4096):
+                  keep[-1][i] = 1
+              print(f"QA109 held {gb}GB", flush=True)
+              time.sleep(1)
+          print("QA109 survived 12GB", flush=True)
+          PY
+          echo "QA109 python rc=$?"
