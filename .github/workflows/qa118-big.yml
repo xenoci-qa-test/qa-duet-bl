@@ -1,0 +1,25 @@
+name: qa118-big
+on: workflow_dispatch
+jobs:
+  big:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: disk before
+        run: |
+          echo "QA118 start=$(date -u +%H:%M:%S) cpu=$(sysctl -n machdep.cpu.brand_string)"
+          df -h . | tail -1
+      - name: shallow clone swift
+        run: |
+          t0=$(date +%s)
+          git clone --depth 1 https://github.com/swiftlang/swift.git qa118-swift
+          echo "QA118 shallow_seconds=$(( $(date +%s) - t0 )) size=$(du -sh qa118-swift | cut -f1)"
+      - name: full clone swift-syntax
+        run: |
+          t0=$(date +%s)
+          git clone https://github.com/swiftlang/swift-syntax.git qa118-syntax
+          echo "QA118 full_seconds=$(( $(date +%s) - t0 )) size=$(du -sh qa118-syntax | cut -f1) commits=$(git -C qa118-syntax rev-list --count HEAD)"
+      - name: disk after
+        run: |
+          df -h . | tail -1
+          echo "QA118 done=$(date -u +%H:%M:%S)"
