@@ -1,0 +1,26 @@
+name: qa113-sim
+on: workflow_dispatch
+jobs:
+  sim:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: list
+        run: |
+          echo "QA113 at=$(date -u +%H:%M:%S) cpu=$(sysctl -n machdep.cpu.brand_string)"
+          xcodebuild -version
+          xcrun simctl list runtimes
+          xcrun simctl list devices available | head -40
+      - name: boot
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          echo "QA113 udid=$UDID"
+          t0=$(date +%s)
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          t1=$(date +%s)
+          echo "QA113 boot_seconds=$((t1-t0))"
+          xcrun simctl io "$UDID" screenshot qa113.png
+          ls -l qa113.png
+          xcrun simctl shutdown "$UDID"
+          echo "QA113 done=$(date -u +%H:%M:%S)"
