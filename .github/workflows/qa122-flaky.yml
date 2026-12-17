@@ -1,0 +1,13 @@
+name: qa122-flaky
+on: workflow_dispatch
+jobs:
+  flaky:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa122; mkdir -p "$d"
+          seen=$(ls $d | tr '\n' ' ')
+          echo "x" > "$d/try${{ github.run_attempt }}-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA122 attempt=${{ github.run_attempt }} sees=[$seen] runner=$RUNNER_NAME"
+          if [ "${{ github.run_attempt }}" = "1" ]; then echo "QA122 failing on purpose"; exit 3; fi
