@@ -1,0 +1,19 @@
+name: qa103-failfast
+on: workflow_dispatch
+jobs:
+  m:
+    strategy:
+      fail-fast: true
+      matrix:
+        k: [boom, slow1, slow2]
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA103 k=${{ matrix.k }} run=${{ github.run_id }} at=$(date -u +%H:%M:%S)"
+          if [ "${{ matrix.k }}" = "boom" ]; then
+            sleep 15
+            echo "::error::QA103 boom fails on purpose"
+            exit 7
+          fi
+          sleep 120
+          echo "QA103 k=${{ matrix.k }} not cancelled"
