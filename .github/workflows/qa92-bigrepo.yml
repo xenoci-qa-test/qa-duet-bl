@@ -1,0 +1,15 @@
+name: qa92-bigrepo
+on: workflow_dispatch
+jobs:
+  big:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: clone big repo
+        run: |
+          d=~/.xenoci-disk/qa92; mkdir -p $d; cd $d
+          echo "QA92 run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT have=$(ls | tr '\n' ,) df=$(df -h . | tail -1 | awk '{print $4}') at=$(date -u +%H:%M:%S)"
+          t0=$(date +%s)
+          if [ -d fb/.git ]; then git -C fb fetch --quiet origin; m=fetch; else git clone --quiet https://github.com/firebase/firebase-ios-sdk.git fb; m=clone; fi
+          t1=$(date +%s)
+          echo "QA92 mode=$m secs=$((t1-t0)) size=$(du -sh fb | cut -f1) objects=$(git -C fb count-objects -vH | grep size-pack)"
