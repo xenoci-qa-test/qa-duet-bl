@@ -20,8 +20,8 @@ jobs:
           import XCTest
           @testable import Calc
           final class CalcTests: XCTestCase {
-              func testAddPasses() { XCTAssertEqual(add(1, 2), 3) }
-              func testAddFails() { XCTAssertEqual(add(2, 2), 5, "QA116 expected failure") }
+              func testAddPasses() { XCTAssertEqual(Calc.add(1, 2), 3) }
+              func testAddFails() { XCTAssertEqual(Calc.add(2, 2), 5, "QA116 expected failure") }
           }
           EOF
       - name: swift test
