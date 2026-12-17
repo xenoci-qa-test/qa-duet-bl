@@ -1,0 +1,28 @@
+name: qa91-midcancel
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    concurrency:
+      group: qa91-${{ github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - shell: bash
+        run: echo "QA91 job=a runner=$RUNNER_NAME start=$(date -u +%H:%M:%S)"; sleep 90; echo "QA91 a not cancelled"
+  w:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        run: echo "QA91 job=w runner=$RUNNER_NAME start=$(date -u +%H:%M:%S)"; sleep 25
+  b:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    concurrency:
+      group: qa91-${{ github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - shell: bash
+        run: echo "QA91 job=b runner=$RUNNER_NAME start=$(date -u +%H:%M:%S)"; sleep 10; echo "QA91 b done"
