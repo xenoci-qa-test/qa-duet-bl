@@ -1,0 +1,40 @@
+name: qa157-wsdd
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA157 settle t=$(date +%s)"
+  r:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          gen() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Gen"
+            printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > "$1/Package.swift"
+            for i in $(seq -w 1 200); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$1/Sources/Gen/F$i.swift"; done
+          }
+          x() { local t=$(date +%s); (cd "$w" && xcodebuild build -scheme Gen -destination 'generic/platform=macOS' $1 >"$2" 2>&1); local r=$?; echo "$r/$(grep -c SwiftCompile "$2")/$(( $(date +%s) - t ))s"; }
+          pair() {
+            case "$1" in
+              in) o="-derivedDataPath $w/.dd157" ;;
+              out) o="-derivedDataPath $GITHUB_WORKSPACE/dd157" ;;
+              def) o="" ;;
+            esac
+            local p1=$(x "$o" /tmp/p1.log); local p2=$(x "$o" /tmp/p2.log)
+            echo "$1:$p1>$p2"
+          }
+          dd="$HOME/Library/Developer/Xcode/DerivedData"; w="$GITHUB_WORKSPACE/g157"; res=""
+          for order in "in out def" "out def in" "def in out"; do
+            rm -rf "$dd"/* "$GITHUB_WORKSPACE/dd157"; gen "$w"; row=""
+            for k in $order; do row="$row $(pair $k)"; done
+            res="$res [$row ]"
+          done
+          cd /; rm -rf "$w" "$GITHUB_WORKSPACE/dd157"; rm -rf "$dd"/*; sync
+          echo "::notice::QA157 r rounds=$res (in=패키지 폴더 안, out=작업 폴더 안 패키지 밖, def=기본; rc/SwiftCompile/secs, 첫>두번째) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g157, dd157 deleted)"
