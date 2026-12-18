@@ -1,0 +1,46 @@
+name: qa147-clean
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA147 settle t=$(date +%s)"
+  keep1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - shell: bash {0}
+        run: |
+          had=$([ -d apps/swift-hello/.build ] && echo 1 || echo 0)
+          t=$(date +%s); (cd apps/swift-hello && swift build -c debug >/tmp/b.log 2>&1); rc=$?
+          echo "::notice::QA147 keep1 clean=false had_build=$had rc=$rc secs=$(( $(date +%s) - t )) runner=$RUNNER_NAME"
+  keep2:
+    needs: keep1
+    runs-on: xenobox-macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - shell: bash {0}
+        run: |
+          had=$([ -d apps/swift-hello/.build ] && echo 1 || echo 0)
+          t=$(date +%s); (cd apps/swift-hello && swift build -c debug >/tmp/b.log 2>&1); rc=$?
+          echo "::notice::QA147 keep2 clean=false had_build=$had rc=$rc secs=$(( $(date +%s) - t )) runner=$RUNNER_NAME"
+  wipe:
+    needs: keep2
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "::notice::QA147 wipe before_checkout had_build=$([ -d apps/swift-hello/.build ] && echo 1 || echo 0)"
+      - uses: actions/checkout@v4
+      - shell: bash {0}
+        run: |
+          had=$([ -d apps/swift-hello/.build ] && echo 1 || echo 0)
+          t=$(date +%s); (cd apps/swift-hello && swift build -c debug >/tmp/b.log 2>&1); rc=$?
+          echo "::notice::QA147 wipe clean=true had_build=$had rc=$rc secs=$(( $(date +%s) - t )) runner=$RUNNER_NAME"
