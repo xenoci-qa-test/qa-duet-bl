@@ -1,0 +1,36 @@
+name: qa128-xcache
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA128 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  build1:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          rm -rf src; git clone -q --depth 1 https://github.com/apple/swift-collections src; cd src
+          scheme=$(xcodebuild -list 2>/dev/null | awk '/Schemes:/{f=1;next} f&&NF{print $1; exit}')
+          dd=$(ls -d $HOME/Library/Developer/Xcode/DerivedData/swift-collections-* 2>/dev/null | head -1)
+          t=$(date +%s); xcodebuild -scheme "$scheme" -destination 'generic/platform=macOS' build > /tmp/x.log 2>&1; rc=$?
+          echo "::notice::QA128 build1 scheme=$scheme rc=$rc secs=$(( $(date +%s) - t )) derived_before=[${dd:-none}] derived_after=[$(du -sh $HOME/Library/Developer/Xcode/DerivedData 2>/dev/null | cut -f1)] compiled=$(grep -c '^SwiftCompile\|^CompileSwift' /tmp/x.log) runner=$RUNNER_NAME"
+          [ $rc = 0 ] || tail -20 /tmp/x.log
+  build2:
+    needs: build1
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          rm -rf src; git clone -q --depth 1 https://github.com/apple/swift-collections src; cd src
+          scheme=$(xcodebuild -list 2>/dev/null | awk '/Schemes:/{f=1;next} f&&NF{print $1; exit}')
+          dd=$(ls -d $HOME/Library/Developer/Xcode/DerivedData/swift-collections-* 2>/dev/null | head -1)
+          t=$(date +%s); xcodebuild -scheme "$scheme" -destination 'generic/platform=macOS' build > /tmp/x.log 2>&1; rc=$?
+          echo "::notice::QA128 build2 scheme=$scheme rc=$rc secs=$(( $(date +%s) - t )) derived_before=[${dd:-none}] compiled=$(grep -c '^SwiftCompile\|^CompileSwift' /tmp/x.log) runner=$RUNNER_NAME"
+          [ $rc = 0 ] || tail -20 /tmp/x.log
