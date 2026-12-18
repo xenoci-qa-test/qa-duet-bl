@@ -1,0 +1,31 @@
+name: qa158-spm
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA158 settle t=$(date +%s)"
+  s:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g158"; dd="$HOME/Library/Developer/Xcode/DerivedData"; rm -rf "$dd"/* "$w"
+          mkdir -p "$w/Sources/Gen" "$w/Tests/GenTests"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          printf 'import XCTest\n@testable import Gen\nfinal class GenTests: XCTestCase { func testA() { XCTAssertEqual(S001().a, 1) } }\n' > "$w/Tests/GenTests/GenTests.swift"
+          cd "$w"
+          sb() { local t=$(date +%s); swift build $1 >"$2" 2>&1; local r=$?; local o=$(find "$3" -name 'F001.swift.o' 2>/dev/null | head -1); echo "$r/$(( $(date +%s) - t ))s/o=$( [ -n "$o" ] && stat -f %m "$o" || echo none)"; }
+          a1=$(sb "" /tmp/a1.log .build); sleep 2; a2=$(sb "" /tmp/a2.log .build)
+          b1=$(sb "--build-path /tmp/sb158" /tmp/b1.log /tmp/sb158); sleep 2; b2=$(sb "--build-path /tmp/sb158" /tmp/b2.log /tmp/sb158)
+          xb() { local t=$(date +%s); xcodebuild "$1" -scheme Gen -destination 'platform=macOS' $2 >"$3" 2>&1; local r=$?; echo "$r/$(grep -c SwiftCompile "$3")/$(( $(date +%s) - t ))s"; }
+          c1=$(xb build-for-testing "-derivedDataPath $GITHUB_WORKSPACE/dd158" /tmp/c1.log); c2=$(xb test-without-building "-derivedDataPath $GITHUB_WORKSPACE/dd158" /tmp/c2.log); c3=$(xb test "-derivedDataPath $GITHUB_WORKSPACE/dd158" /tmp/c3.log)
+          d1=$(xb build-for-testing "" /tmp/d1.log); d2=$(xb test-without-building "" /tmp/d2.log); d3=$(xb test "" /tmp/d3.log)
+          cd /; rm -rf "$w" "$GITHUB_WORKSPACE/dd158" /tmp/sb158; rm -rf "$dd"/*; sync
+          echo "::notice::QA158 s swift_build_ws=[$a1 then $a2] swift_build_tmp=[$b1 then $b2] (rc/secs/F001.o mtime, 같으면 재컴파일 없음) xcode_ws_dd=[bft $c1, twb $c2, test $c3] xcode_default=[bft $d1, twb $d2, test $d3] (rc/SwiftCompile/secs) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g158, dd158 deleted)"
