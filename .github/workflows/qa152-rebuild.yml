@@ -1,0 +1,29 @@
+name: qa152-rebuild
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA152 settle t=$(date +%s)"
+  same:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          gen() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Gen"
+            printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > "$1/Package.swift"
+            for i in $(seq -w 1 100); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$1/Sources/Gen/F$i.swift"; done
+          }
+          b() { (cd "$1" && xcodebuild build -scheme Gen -destination 'generic/platform=macOS' -derivedDataPath "$2" >"$3" 2>&1); echo "$?/$(grep -c SwiftCompile "$3")/cachelines=$(grep -ci 'cache' "$3")"; }
+          gen /tmp/a; a1=$(b /tmp/a /tmp/dda /tmp/a1.log); a2=$(b /tmp/a /tmp/dda /tmp/a2.log)
+          gen /tmp/b; sleep 3; b1=$(b /tmp/b /tmp/ddb /tmp/b1.log); b2=$(b /tmp/b /tmp/ddb /tmp/b2.log)
+          gen /tmp/c; c1=$(b /tmp/c /tmp/ddc /tmp/c1.log); sleep 3; c2=$(b /tmp/c /tmp/ddc /tmp/c2.log); c3=$(b /tmp/c /tmp/ddc /tmp/c3.log)
+          grep -i -m3 'cache' /tmp/a2.log | cut -c1-120
+          rm -rf /tmp/a /tmp/b /tmp/c /tmp/dda /tmp/ddb /tmp/ddc
+          echo "::notice::QA152 same nosleep=[$a1 then $a2] sleep_before=[$b1 then $b2] sleep_between=[$c1 then $c2 then $c3] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
