@@ -1,0 +1,45 @@
+name: qa127-bigdisk
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA127 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  write:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa127; mkdir -p "$d"
+          before=$(df -k $HOME/.xenoci-disk | awk 'NR==2{print $2/1048576"G total "$4/1048576"G free"}')
+          t=$(date +%s)
+          for i in 1 2 3; do head -c 1073741824 /dev/urandom > "$d/gb$i-$GITHUB_RUN_ID" || echo "QA127 write gb$i rc=$?"; done
+          echo x > "$d/small-$GITHUB_RUN_ID"; sync
+          after=$(df -k $HOME/.xenoci-disk | awk 'NR==2{print $2/1048576"G total "$4/1048576"G free"}')
+          echo "::notice::QA127 write 3x1G secs=$(( $(date +%s) - t )) disk_before=[$before] disk_after=[$after] runner=$RUNNER_NAME t=$(date +%s)"
+  right_after:
+    needs: write
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa127
+          echo "::notice::QA127 right_after sees=[$(ls -l $d 2>/dev/null | awk 'NR>1{print $9":"$5}' | tr '\n' ' ')] disk=[$(df -k $HOME/.xenoci-disk | awk 'NR==2{print $2/1048576"G total "$4/1048576"G free"}')] runner=$RUNNER_NAME t=$(date +%s)"
+          exit 1
+  cleanup:
+    needs: right_after
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk
+          echo "::notice::QA127 cleanup sees=[$(ls -l $d/qa127 2>/dev/null | awk 'NR>1{print $9":"$5}' | tr '\n' ' ')] removing qa125 qa126 qa127"
+          rm -rf "$d/qa125" "$d/qa126" "$d/qa127"; sync
+          echo "::notice::QA127 cleanup done disk=[$(df -k $d | awk 'NR==2{print $2/1048576"G total "$4/1048576"G free"}')] t=$(date +%s)"
