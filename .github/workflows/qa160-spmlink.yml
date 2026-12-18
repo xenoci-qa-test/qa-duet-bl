@@ -1,0 +1,44 @@
+name: qa160-spmlink
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA160 settle t=$(date +%s)"
+  l1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g160"; rm -rf "$w"; mkdir -p "$w/Sources/Gen" "$w/Sources/Show"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen"), .executableTarget(name: "Show", dependencies: ["Gen"])])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public init() {}; public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          printf 'import Gen\nprint(S001().a)\n' > "$w/Sources/Show/main.swift"
+          cd "$w"
+          sb() { touch /tmp/mk160; sleep 1; local t=$(date +%s); swift build >"$1" 2>&1; local r=$?; echo "$r/$(( $(date +%s) - t ))s/new_o=$(find -L .build -name '*.o' -newer /tmp/mk160 2>/dev/null | wc -l | tr -d ' ')/all_o=$(find -L .build -name '*.o' 2>/dev/null | wc -l | tr -d ' ')"; }
+          a1=$(sb /tmp/a1.log); a2=$(sb /tmp/a2.log)
+          sed -i '' 's/a = 1 }/a = 7 }/' Sources/Gen/F001.swift; a3=$(sb /tmp/a3.log); v=$(swift run -q Show 2>/dev/null | tail -1)
+          kind=$([ -L .build ] && echo link || ([ -d .build ] && echo dir || echo none))
+          tgt=$(readlink .build 2>/dev/null); rp=$(cd .build 2>/dev/null && pwd -P)
+          fs=$(dev=$(df "$rp" | tail -1 | awk '{print $1}'); mount | awk -v d="$dev" '$1==d{print $4}' | tr -d '(,' | head -1)
+          sub=$(ls -la .build 2>/dev/null | awk 'NR>1{print $1" "$NF}' | head -6 | tr '\n' ';')
+          echo "::notice::QA160 l1 build_kind=$kind link_md5=$(echo -n "$tgt" | md5 | cut -c1-8) realpath_md5=$(echo -n "$rp" | md5 | cut -c1-8) fs=$fs entries=[$sub] builds=[$a1 then $a2 then edit $a3] show_after_edit(7)=[$v] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  l2:
+    needs: l1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g160"
+          if [ ! -d "$w" ]; then echo "::notice::QA160 l2 g160 missing runner=$RUNNER_NAME"; exit 1; fi
+          cd "$w"
+          sb() { touch /tmp/mk160; sleep 1; local t=$(date +%s); swift build >"$1" 2>&1; local r=$?; echo "$r/$(( $(date +%s) - t ))s/new_o=$(find -L .build -name '*.o' -newer /tmp/mk160 2>/dev/null | wc -l | tr -d ' ')/all_o=$(find -L .build -name '*.o' 2>/dev/null | wc -l | tr -d ' ')"; }
+          kind=$([ -L .build ] && echo link || ([ -d .build ] && echo dir || echo none)); rp=$(cd .build 2>/dev/null && pwd -P)
+          n1=$(sb /tmp/n1.log); v1=$(swift run -q Show 2>/dev/null | tail -1)
+          sed -i '' 's/a = 7 }/a = 9 }/' Sources/Gen/F001.swift; e1=$(sb /tmp/e1.log); v2=$(swift run -q Show 2>/dev/null | tail -1)
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA160 l2 build_kind_at_start=$kind realpath_md5=$(echo -n "$rp" | md5 | cut -c1-8) nochange=[$n1] show(7)=[$v1] edit=[$e1] show_after_edit(9)=[$v2] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g160 deleted)"
