@@ -1,0 +1,41 @@
+name: qa133-race
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA133 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  fast:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa133; mkdir -p "$q"
+          echo x > "$q/fast-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA133 fast wrote, ends now runner=$RUNNER_NAME t=$(date +%s)"
+  slow:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa133; mkdir -p "$q"
+          echo x > "$q/slow-$GITHUB_RUN_ID"; sync
+          sleep 40
+          echo "::notice::QA133 slow wrote, ends 40s later runner=$RUNNER_NAME t=$(date +%s)"
+  chain:
+    needs: [fast, slow]
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa133
+          echo "::notice::QA133 chain sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] (first_wins=fast only, last_wins=slow only, merge=both) t=$(date +%s)"
+          rm -rf "$q"; sync
