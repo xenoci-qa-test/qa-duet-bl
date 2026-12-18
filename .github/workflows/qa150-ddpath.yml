@@ -1,0 +1,56 @@
+name: qa150-ddpath
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA150 settle t=$(date +%s)"
+  p1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          x="$HOME/Library/Developer/Xcode"; dd="$x/DerivedData"
+          ls -la "$x" | head -20
+          link=$(readlink "$dd"); kind=$([ -L "$dd" ] && echo link || ([ -d "$dd" ] && echo dir || echo none))
+          sz=$(du -skL "$dd" 2>/dev/null | cut -f1)
+          custom=$(defaults read com.apple.dt.Xcode IDECustomDerivedDataLocation 2>&1 | head -1)
+          d="$GITHUB_WORKSPACE/gen150"; rm -rf "$d" "$GITHUB_WORKSPACE/dd150"; mkdir -p "$d/Sources/Gen"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > "$d/Package.swift"
+          for i in $(seq -w 1 100); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$d/Sources/Gen/F$i.swift"; done
+          cd "$d"
+          bdir=$(xcodebuild -showBuildSettings -scheme Gen -destination 'generic/platform=macOS' 2>/dev/null | awk -F' = ' '/ BUILD_DIR =/{print $2; exit}')
+          xcodebuild build -scheme Gen -destination 'generic/platform=macOS' >/tmp/a.log 2>&1; ra=$?
+          xcodebuild build -scheme Gen -destination 'generic/platform=macOS' -derivedDataPath "$GITHUB_WORKSPACE/dd150" >/tmp/b.log 2>&1; rb=$?
+          echo "::notice::QA150 p1 dd_kind=$kind link=[$link] dd_kb=${sz:-0} custom=[$custom] build_dir=[$bdir] rc_default=$ra rc_custom=$rb mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  p2:
+    needs: p1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          dd="$HOME/Library/Developer/Xcode/DerivedData"; d="$GITHUB_WORKSPACE/gen150"
+          kind=$([ -L "$dd" ] && echo link || ([ -d "$dd" ] && echo dir || echo none)); sz=$(du -skL "$dd" 2>/dev/null | cut -f1)
+          csz=$(du -sk "$GITHUB_WORKSPACE/dd150" 2>/dev/null | cut -f1)
+          if [ ! -d "$d" ]; then echo "::notice::QA150 p2 gen150 missing dd_kind=$kind dd_kb=${sz:-0} custom_kb=${csz:-0} runner=$RUNNER_NAME"; exit 1; fi
+          cd "$d"
+          xcodebuild build -scheme Gen -destination 'generic/platform=macOS' >/tmp/a.log 2>&1; ra=$?; ca=$(grep -c SwiftCompile /tmp/a.log)
+          xcodebuild build -scheme Gen -destination 'generic/platform=macOS' -derivedDataPath "$GITHUB_WORKSPACE/dd150" >/tmp/b.log 2>&1; rb=$?; cb=$(grep -c SwiftCompile /tmp/b.log)
+          rm -rf "$dd"; rr=$?; after=$([ -L "$dd" ] && echo link || ([ -d "$dd" ] && echo dir || echo none))
+          echo "::notice::QA150 p2 dd_kind=$kind dd_kb=${sz:-0} custom_kb=${csz:-0} default_rc=$ra default_compile=$ca custom_rc=$rb custom_compile=$cb rm_dd_rc=$rr after_rm=$after mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  p3:
+    needs: p2
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          dd="$HOME/Library/Developer/Xcode/DerivedData"; d="$GITHUB_WORKSPACE/gen150"
+          kind=$([ -L "$dd" ] && echo link || ([ -d "$dd" ] && echo dir || echo none)); sz=$(du -skL "$dd" 2>/dev/null | cut -f1)
+          if [ ! -d "$d" ]; then echo "::notice::QA150 p3 gen150 missing dd_kind=$kind runner=$RUNNER_NAME"; exit 1; fi
+          cd "$d"
+          xcodebuild build -scheme Gen -destination 'generic/platform=macOS' >/tmp/a.log 2>&1; ra=$?; ca=$(grep -c SwiftCompile /tmp/a.log)
+          cd /; rm -rf "$d" "$GITHUB_WORKSPACE/dd150"; sync
+          echo "::notice::QA150 p3 dd_kind_at_start=$kind dd_kb=${sz:-0} default_rc=$ra default_compile=$ca mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (gen150, dd150 deleted)"
