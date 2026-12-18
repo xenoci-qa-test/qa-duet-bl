@@ -1,0 +1,23 @@
+name: qa141-parallel
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA141 settle waited 60s t=$(date +%s)"
+  par:
+    needs: settle
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "::notice::QA141 par n=${{ matrix.n }} start t=$(date +%s) mac=[$(sysctl -n machdep.cpu.brand_string) $(sysctl -n hw.ncpu)cpu $(( $(sysctl -n hw.memsize) / 1073741824 ))GB] runner=$RUNNER_NAME"
+          sleep 30
+          echo "::notice::QA141 par n=${{ matrix.n }} end t=$(date +%s)"
