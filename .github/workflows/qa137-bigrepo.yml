@@ -1,0 +1,45 @@
+name: qa137-bigrepo
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA137 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  clone:
+    needs: settle
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa137; mkdir -p "$d"
+          had=$([ -d "$d/fb/.git" ] && echo 1 || echo 0)
+          t=$(date +%s)
+          if [ $had = 1 ]; then git -C "$d/fb" fetch -q origin; rc=$?; else git clone -q https://github.com/firebase/firebase-ios-sdk.git "$d/fb"; rc=$?; fi
+          secs=$(( $(date +%s) - t ))
+          echo "::notice::QA137 clone had=$had rc=$rc secs=$secs size=[$(du -sh "$d/fb" 2>/dev/null | cut -f1)] files=$(git -C "$d/fb" ls-files 2>/dev/null | wc -l | tr -d ' ') disk_free=[$(df -h $HOME/.xenoci-disk | awk 'NR==2{print $4}')] runner=$RUNNER_NAME t=$(date +%s)"
+          exit $rc
+  again:
+    needs: clone
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa137
+          had=$([ -d "$d/fb/.git" ] && echo 1 || echo 0)
+          t=$(date +%s)
+          if [ $had = 1 ]; then git -C "$d/fb" fetch -q origin; rc=$?; else git clone -q https://github.com/firebase/firebase-ios-sdk.git "$d/fb"; rc=$?; fi
+          echo "::notice::QA137 again had=$had rc=$rc secs=$(( $(date +%s) - t )) size=[$(du -sh "$d/fb" 2>/dev/null | cut -f1)] runner=$RUNNER_NAME t=$(date +%s)"
+  cleanup:
+    needs: again
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          rm -rf "$HOME/.xenoci-disk/qa137"; sync
+          echo "::notice::QA137 cleanup done disk_free=[$(df -h $HOME/.xenoci-disk | awk 'NR==2{print $4}')]"
