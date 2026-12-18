@@ -1,0 +1,33 @@
+name: qa139-timeout
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA139 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  slow:
+    needs: settle
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa139; mkdir -p "$q"
+          echo x > "$q/slow-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA139 slow wrote marker, sleeps 150s with timeout-minutes 1 runner=$RUNNER_NAME t=$(date +%s)"
+          for i in $(seq 1 15); do sleep 10; echo "still running $((i*10))s t=$(date +%s)"; done
+          echo "::notice::QA139 slow was NOT stopped by timeout"
+  after:
+    needs: slow
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa139
+          echo "::notice::QA139 after slow=${{ needs.slow.result }} sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          rm -rf "$q"; sync
