@@ -1,0 +1,46 @@
+name: qa154-buildtest
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA154 settle t=$(date +%s)"
+  bt1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          gen() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Gen" "$1/Tests/GenTests"
+            printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > "$1/Package.swift"
+            for i in $(seq -w 1 200); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$1/Sources/Gen/F$i.swift"; done
+            printf 'import XCTest\n@testable import Gen\nfinal class GenTests: XCTestCase { func testA() { XCTAssertEqual(S001().a, 1) } }\n' > "$1/Tests/GenTests/GenTests.swift"
+          }
+          x() { local t=$(date +%s); (cd "$1" && xcodebuild "$2" -scheme Gen -destination "$3" $4 >"$5" 2>&1); local r=$?; echo "$r/$(grep -c SwiftCompile "$5")/$(( $(date +%s) - t ))s"; }
+          dd="$HOME/Library/Developer/Xcode/DerivedData"; rm -rf "$dd"/*
+          w="$GITHUB_WORKSPACE/g154"; gen "$w"
+          d1=$(x "$w" build 'generic/platform=macOS' "" /tmp/1.log)
+          d2=$(x "$w" build 'generic/platform=macOS' "" /tmp/2.log)
+          d3=$(x "$w" test 'platform=macOS' "" /tmp/3.log)
+          t1=$(x "$w" build 'generic/platform=macOS' "-derivedDataPath /tmp/dd154" /tmp/4.log)
+          t2=$(x "$w" build 'generic/platform=macOS' "-derivedDataPath /tmp/dd154" /tmp/5.log)
+          t3=$(x "$w" test 'platform=macOS' "-derivedDataPath /tmp/dd154" /tmp/6.log)
+          grep -m1 -E "Executed|TEST (SUCCEEDED|FAILED)" /tmp/3.log
+          echo "::notice::QA154 bt1 default_dd=[build $d1, build $d2, test $d3] tmp_dd=[build $t1, build $t2, test $t3] (rc/SwiftCompile/secs) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  bt2:
+    needs: bt1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          x() { local t=$(date +%s); (cd "$1" && xcodebuild "$2" -scheme Gen -destination "$3" >"$4" 2>&1); local r=$?; echo "$r/$(grep -c SwiftCompile "$4")/$(( $(date +%s) - t ))s"; }
+          w="$GITHUB_WORKSPACE/g154"
+          if [ ! -d "$w" ]; then echo "::notice::QA154 bt2 g154 missing runner=$RUNNER_NAME"; exit 1; fi
+          d1=$(x "$w" build 'generic/platform=macOS' /tmp/1.log)
+          d2=$(x "$w" test 'platform=macOS' /tmp/2.log)
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA154 bt2 default_dd=[build $d1, test $d2] (rc/SwiftCompile/secs) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g154 deleted)"
