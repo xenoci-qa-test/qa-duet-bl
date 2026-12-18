@@ -1,0 +1,43 @@
+name: qa144-artifact
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA144 settle t=$(date +%s)"
+  up:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p out
+          head -c 209715200 /dev/urandom > out/big.bin
+          for i in $(seq 1 300); do echo "file $i" > out/small-$i.txt; done
+          shasum -a 256 out/big.bin | tee out/sum.txt
+          echo "UP_T0=$(date +%s)" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa144
+          path: out/
+          retention-days: 1
+      - shell: bash {0}
+        run: echo "::notice::QA144 upload secs=$(( $(date +%s) - UP_T0 )) runner=$RUNNER_NAME"
+  down:
+    needs: up
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: echo "DN_T0=$(date +%s)" >> $GITHUB_ENV
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa144
+          path: got/
+      - shell: bash {0}
+        run: |
+          secs=$(( $(date +%s) - DN_T0 ))
+          ok=$(cd got && shasum -a 256 -c sum.txt 2>&1 | tail -1)
+          echo "::notice::QA144 download secs=$secs files=$(ls got | wc -l | tr -d ' ') check=[$ok] runner=$RUNNER_NAME"
