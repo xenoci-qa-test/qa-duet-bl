@@ -1,0 +1,24 @@
+name: qa142-concur
+on: workflow_dispatch
+concurrency:
+  group: qa142
+  cancel-in-progress: true
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA142 settle run=$GITHUB_RUN_ID t=$(date +%s)"
+  work:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa142; mkdir -p "$q"
+          echo "::notice::QA142 work run=$GITHUB_RUN_ID sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          echo x > "$q/w-$GITHUB_RUN_ID"; sync
+          for i in $(seq 1 12); do sleep 10; echo "still running $((i*10))s t=$(date +%s)"; done
+          echo "::notice::QA142 work run=$GITHUB_RUN_ID finished t=$(date +%s)"
