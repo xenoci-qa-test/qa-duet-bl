@@ -1,0 +1,33 @@
+name: qa153-wsrebuild
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA153 settle t=$(date +%s)"
+  ws:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          gen() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Gen"
+            printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > "$1/Package.swift"
+            for i in $(seq -w 1 100); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$1/Sources/Gen/F$i.swift"; done
+          }
+          b() { (cd "$1" && xcodebuild build -scheme Gen -destination 'generic/platform=macOS' -derivedDataPath "$2" >"$3" 2>&1); echo "$?/$(grep -c SwiftCompile "$3")"; }
+          w="$GITHUB_WORKSPACE/r153"; rm -rf "$w"; mkdir -p "$w"
+          gen /tmp/t; tm=$(stat -f %Fm /tmp/t/Sources/Gen/F001.swift)
+          gen "$w/a"; wm=$(stat -f %Fm "$w/a/Sources/Gen/F001.swift")
+          dev=$(df "$w" | tail -1 | awk '{print $1}'); fst=$(diskutil info "$dev" 2>/dev/null | awk -F: '/Type \(Bundle\)/{gsub(/ /,"",$2);print $2}')
+          a1=$(b "$w/a" "$w/dda" /tmp/a1.log); a2=$(b "$w/a" "$w/dda" /tmp/a2.log)
+          gen "$w/b"; sleep 3; b1=$(b "$w/b" "$w/ddb" /tmp/b1.log); b2=$(b "$w/b" "$w/ddb" /tmp/b2.log)
+          gen "$w/c"; c1=$(b "$w/c" /tmp/ddc /tmp/c1.log); c2=$(b "$w/c" /tmp/ddc /tmp/c2.log)
+          gen /tmp/d; d1=$(b /tmp/d "$w/ddd" /tmp/d1.log); d2=$(b /tmp/d "$w/ddd" /tmp/d2.log)
+          cd /; rm -rf "$w" /tmp/t /tmp/d /tmp/ddc; sync
+          echo "::notice::QA153 ws fs=[$fst] mtime_tmp=$tm mtime_ws=$wm src_ws+dd_ws=[$a1 then $a2] src_ws+dd_ws_sleep3=[$b1 then $b2] src_ws+dd_tmp=[$c1 then $c2] src_tmp+dd_ws=[$d1 then $d2] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
