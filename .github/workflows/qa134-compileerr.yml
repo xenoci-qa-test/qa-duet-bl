@@ -9,7 +9,7 @@ jobs:
           mkdir -p p/Sources/Broken && cd p
           printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "Broken", targets: [.target(name: "Broken")])' > Package.swift
           printf '%s\n' 'public func add(_ a: Int, _ b: Int) -> Int {' '    return a + b + undefinedThing' '}' > Sources/Broken/Broken.swift
-          xcodebuild -scheme Broken -destination 'generic/platform=macOS' build > /tmp/x.log 2>&1; rc=$?
+          swift build > /tmp/x.log 2>&1; rc=$?
           grep -m3 'error:' /tmp/x.log
           echo "::notice::QA134 broken build rc=$rc runner=$RUNNER_NAME"
           exit $rc
