@@ -1,0 +1,63 @@
+name: qa149-dd
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA149 settle t=$(date +%s)"
+  dd1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          d="$GITHUB_WORKSPACE/gen149"; dd="$HOME/Library/Developer/Xcode/DerivedData"
+          before=$(du -sk "$dd" 2>/dev/null | cut -f1); before=${before:-0}
+          rm -rf "$d"; mkdir -p "$d/Sources/Gen"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > "$d/Package.swift"
+          for i in $(seq -w 1 400); do
+            n=$((10#$i))
+            printf 'public struct S%s {\n  public var a = %d\n  public func f() -> Int { (0..<10).map { $0 * %d }.reduce(0, +) }\n}\n' "$i" "$n" "$n" > "$d/Sources/Gen/F$i.swift"
+          done
+          cd "$d"
+          sch=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);w=d.get("workspace") or d.get("project");print(w["schemes"][0])')
+          t=$(date +%s); xcodebuild build -scheme "$sch" -destination 'generic/platform=macOS' >/tmp/x.log 2>&1; rc=$?
+          s=$(( $(date +%s) - t )); c=$(grep -c "SwiftCompile" /tmp/x.log)
+          after=$(du -sk "$dd" 2>/dev/null | cut -f1)
+          tail -2 /tmp/x.log
+          echo "::notice::QA149 dd1 scheme=$sch rc=$rc secs=$s swiftcompile=$c dd_kb_before=$before dd_kb_after=$after mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  dd2:
+    needs: dd1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          d="$GITHUB_WORKSPACE/gen149"; dd="$HOME/Library/Developer/Xcode/DerivedData"
+          before=$(du -sk "$dd" 2>/dev/null | cut -f1); before=${before:-0}
+          if [ ! -d "$d" ]; then echo "::notice::QA149 dd2 gen149 missing dd_kb_before=$before runner=$RUNNER_NAME"; exit 1; fi
+          cd "$d"
+          sch=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);w=d.get("workspace") or d.get("project");print(w["schemes"][0])')
+          t=$(date +%s); xcodebuild build -scheme "$sch" -destination 'generic/platform=macOS' >/tmp/x.log 2>&1; rc=$?
+          s=$(( $(date +%s) - t )); c=$(grep -c "SwiftCompile" /tmp/x.log)
+          after=$(du -sk "$dd" 2>/dev/null | cut -f1)
+          tail -2 /tmp/x.log
+          echo "::notice::QA149 dd2 rc=$rc secs=$s swiftcompile=$c dd_kb_before=$before dd_kb_after=$after mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  dd3:
+    needs: dd2
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          d="$GITHUB_WORKSPACE/gen149"; dd="$HOME/Library/Developer/Xcode/DerivedData"
+          before=$(du -sk "$dd" 2>/dev/null | cut -f1); before=${before:-0}
+          if [ ! -d "$d" ]; then echo "::notice::QA149 dd3 gen149 missing dd_kb_before=$before runner=$RUNNER_NAME"; exit 1; fi
+          cd "$d"
+          echo "public let touched = 1" >> Sources/Gen/F007.swift
+          sch=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);w=d.get("workspace") or d.get("project");print(w["schemes"][0])')
+          t=$(date +%s); xcodebuild build -scheme "$sch" -destination 'generic/platform=macOS' >/tmp/x.log 2>&1; rc=$?
+          s=$(( $(date +%s) - t )); c=$(grep -c "SwiftCompile" /tmp/x.log)
+          tail -2 /tmp/x.log
+          cd /; rm -rf "$d"; sync
+          echo "::notice::QA149 dd3 rc=$rc secs=$s swiftcompile=$c dd_kb_before=$before mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (gen149 deleted)"
