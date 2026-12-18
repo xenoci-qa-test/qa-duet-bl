@@ -1,0 +1,60 @@
+name: qa148-incr
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA148 settle t=$(date +%s)"
+  cold:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          d="$GITHUB_WORKSPACE/gen148"
+          rm -rf "$d"; mkdir -p "$d/Sources/Gen"
+          cat > "$d/Package.swift" <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Gen", targets: [.target(name: "Gen")])
+          PKG
+          sed -i '' 's/^ *//' "$d/Package.swift"
+          for i in $(seq -w 1 400); do
+            n=$((10#$i))
+            printf 'public struct S%s {\n  public var a = %d\n  public func f() -> Int { (0..<10).map { $0 * %d }.reduce(0, +) }\n}\n' "$i" "$n" "$n" > "$d/Sources/Gen/F$i.swift"
+          done
+          m=$(stat -f %m "$d/Sources/Gen/F001.swift")
+          t=$(date +%s); (cd "$d" && swift build -c debug >/tmp/b.log 2>&1); rc=$?
+          s=$(( $(date +%s) - t )); c=$(grep -c "Compiling" /tmp/b.log)
+          tail -3 /tmp/b.log
+          echo "::notice::QA148 cold files=400 rc=$rc secs=$s compiling_lines=$c mtime=$m runner=$RUNNER_NAME"
+  warm:
+    needs: cold
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          d="$GITHUB_WORKSPACE/gen148"
+          if [ ! -d "$d" ]; then echo "::notice::QA148 warm gen148 missing runner=$RUNNER_NAME"; exit 1; fi
+          m=$(stat -f %m "$d/Sources/Gen/F001.swift"); hb=$([ -d "$d/.build" ] && echo 1 || echo 0)
+          t=$(date +%s); (cd "$d" && swift build -c debug >/tmp/b.log 2>&1); rc=$?
+          s=$(( $(date +%s) - t )); c=$(grep -c "Compiling" /tmp/b.log)
+          tail -3 /tmp/b.log
+          echo "::notice::QA148 warm had_build=$hb rc=$rc secs=$s compiling_lines=$c mtime=$m runner=$RUNNER_NAME"
+  touch1:
+    needs: warm
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          d="$GITHUB_WORKSPACE/gen148"
+          if [ ! -d "$d" ]; then echo "::notice::QA148 touch1 gen148 missing runner=$RUNNER_NAME"; exit 1; fi
+          m=$(stat -f %m "$d/Sources/Gen/F001.swift")
+          echo "public let touched = 1" >> "$d/Sources/Gen/F007.swift"
+          t=$(date +%s); (cd "$d" && swift build -c debug >/tmp/b.log 2>&1); rc=$?
+          s=$(( $(date +%s) - t )); c=$(grep -c "Compiling" /tmp/b.log)
+          tail -3 /tmp/b.log
+          rm -rf "$d"; sync
+          echo "::notice::QA148 touch1 rc=$rc secs=$s compiling_lines=$c mtime=$m runner=$RUNNER_NAME (gen148 deleted)"
