@@ -1,0 +1,38 @@
+name: qa162-manifest
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA162 settle t=$(date +%s)"
+  m1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g162"; rm -rf "$w"; mkdir -p "$w/Sources/Gen"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen")])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          st() { local p="$1"; if [ -L "$p" ]; then echo "link/$(du -skL "$p" 2>/dev/null | cut -f1)KB"; elif [ -d "$p" ]; then echo "dir/$(du -sk "$p" 2>/dev/null | cut -f1)KB"; else echo none; fi; }
+          c="$HOME/Library/Caches/org.swift.swiftpm"; c0=$(st "$c")
+          cd "$w"; tm() { local t=$(date +%s); "$@" >/dev/null 2>&1; echo "$?/$(( $(date +%s) - t ))s"; }
+          d1=$(tm swift package dump-package); d2=$(tm swift package dump-package); b1=$(tm swift build); b2=$(tm swift build)
+          echo "::notice::QA162 m1 swiftpm_cache_at_start=$c0 dump=[$d1 then $d2] build=[$b1 then $b2] swiftpm_cache_at_end=$(st "$c") mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  m2:
+    needs: m1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g162"
+          if [ ! -d "$w" ]; then echo "::notice::QA162 m2 g162 missing runner=$RUNNER_NAME"; exit 1; fi
+          st() { local p="$1"; if [ -L "$p" ]; then echo "link/$(du -skL "$p" 2>/dev/null | cut -f1)KB"; elif [ -d "$p" ]; then echo "dir/$(du -sk "$p" 2>/dev/null | cut -f1)KB"; else echo none; fi; }
+          c="$HOME/Library/Caches/org.swift.swiftpm"; c0=$(st "$c")
+          cd "$w"; tm() { local t=$(date +%s); "$@" >/dev/null 2>&1; echo "$?/$(( $(date +%s) - t ))s"; }
+          d1=$(tm swift package dump-package); d2=$(tm swift package dump-package); b1=$(tm swift build); b2=$(tm swift build)
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA162 m2 swiftpm_cache_at_start=$c0 dump=[$d1 then $d2] build=[$b1 then $b2] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g162 deleted)"
