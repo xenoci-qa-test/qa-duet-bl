@@ -1,0 +1,35 @@
+name: qa143-container
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA143 settle t=$(date +%s)"
+  verify:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa142
+          echo "::notice::QA143 verify qa142_sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] (expect w-50211649550 only) runner=$RUNNER_NAME t=$(date +%s)"
+          rm -rf "$q"; sync
+  dockercli:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          which docker podman colima 2>&1
+          docker version >/tmp/d 2>&1; rc=$?; head -5 /tmp/d
+          echo "::notice::QA143 dockercli rc=$rc runner=$RUNNER_NAME"
+          exit 1
+  container:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    container: alpine:3.20
+    steps:
+      - run: echo "::notice::QA143 container step ran"
