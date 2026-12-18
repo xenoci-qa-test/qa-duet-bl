@@ -1,0 +1,37 @@
+name: qa155-ddspeed
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA155 settle t=$(date +%s)"
+  sp:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          gen() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Gen" "$1/Tests/GenTests"
+            printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > "$1/Package.swift"
+            for i in $(seq -w 1 200); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$1/Sources/Gen/F$i.swift"; done
+            printf 'import XCTest\n@testable import Gen\nfinal class GenTests: XCTestCase { func testA() { XCTAssertEqual(S001().a, 1) } }\n' > "$1/Tests/GenTests/GenTests.swift"
+          }
+          x() { local t=$(date +%s); (cd "$1" && xcodebuild build -scheme Gen -destination 'generic/platform=macOS' -derivedDataPath "$2" >"$3" 2>&1); local r=$?; echo "$r/$(grep -c SwiftCompile "$3")/$(( $(date +%s) - t ))s"; }
+          fsof() { local dev=$(df "$1" | tail -1 | awk '{print $1}'); mount | awk -v d="$dev" '$1==d{print $4}' | tr -d '(,' | head -1; }
+          mt() { touch "$1/.m155"; stat -f %Fm "$1/.m155"; rm -f "$1/.m155"; }
+          dd="$HOME/Library/Developer/Xcode/DerivedData"; rm -rf "$dd"/*
+          rdd=$(cd "$dd" && pwd -P); home_dd="$(dirname "$rdd")/qa155dd"
+          w="$GITHUB_WORKSPACE/g155"; gen "$w"; mkdir -p "$w/wsdd" /tmp/dd155 "$home_dd"
+          info="fs_tmp=$(fsof /tmp)/$(mt /tmp) fs_ws=$(fsof "$w")/$(mt "$w") fs_dd=$(fsof "$rdd")/$(mt "$rdd")"
+          img="macos=$(sw_vers -productVersion) xcode=[$(xcodebuild -version | head -1)] git=[$(command -v git) $(git --version | awk '{print $3}')]"
+          a1=$(x "$w" /tmp/dd155 /tmp/1.log); a2=$(x "$w" /tmp/dd155 /tmp/2.log)
+          b1=$(x "$w" "$home_dd" /tmp/3.log); b2=$(x "$w" "$home_dd" /tmp/4.log)
+          c1=$(x "$w" "$w/wsdd" /tmp/5.log); c2=$(x "$w" "$w/wsdd" /tmp/6.log)
+          d1=$(x "$w" "$rdd" /tmp/7.log); d2=$(x "$w" "$rdd" /tmp/8.log)
+          cd /; rm -rf "$w" /tmp/dd155 "$home_dd"; rm -rf "$dd"/*; sync
+          echo "::notice::QA155 sp $info $img order=[tmp, home_dd, ws_dd, default] tmp=[$a1 then $a2] home_dd=[$b1 then $b2] ws_dd=[$c1 then $c2] default=[$d1 then $d2] (rc/SwiftCompile/secs) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g155, qa155dd deleted)"
