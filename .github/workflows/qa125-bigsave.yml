@@ -1,0 +1,36 @@
+name: qa125-bigsave
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: write (write + read right after) or read (read only)
+        default: write
+jobs:
+  write:
+    if: inputs.mode == 'write'
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa125; mkdir -p "$d"
+          old="qa123=[$(du -sh $HOME/.xenoci-disk/qa123/build 2>/dev/null | cut -f1)] qa124=[$(du -sh $HOME/.xenoci-disk/qa124/build 2>/dev/null | cut -f1)]"
+          head -c 209715200 /dev/urandom > "$d/big-$GITHUB_RUN_ID"
+          echo x > "$d/small-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA125 write big=200M small=1 old_builds $old runner=$RUNNER_NAME t=$(date +%s)"
+  right_after:
+    needs: write
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa125
+          echo "::notice::QA125 right_after sees=[$(ls -l $d 2>/dev/null | awk 'NR>1{print $9":"$5}' | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          echo "QA125 right_after exits 1 on purpose so it does not save over write's disk"; exit 1
+  read:
+    if: inputs.mode == 'read'
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa125
+          echo "::notice::QA125 read_later sees=[$(ls -l $d 2>/dev/null | awk 'NR>1{print $9":"$5}' | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
