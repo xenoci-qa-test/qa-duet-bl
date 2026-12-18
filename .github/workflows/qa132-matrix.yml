@@ -1,0 +1,35 @@
+name: qa132-matrix
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA132 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  step:
+    needs: settle
+    if: always()
+    strategy:
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa132; mkdir -p "$q"
+          seen=$(ls $q 2>/dev/null | tr '\n' ' ')
+          echo x > "$q/m${{ matrix.n }}-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA132 matrix n=${{ matrix.n }} sees=[$seen] runner=$RUNNER_NAME t=$(date +%s)"
+  chain:
+    needs: step
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa132
+          echo "::notice::QA132 chain_after_matrix sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          rm -rf "$q"; sync
