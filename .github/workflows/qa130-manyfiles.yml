@@ -1,0 +1,58 @@
+name: qa130-manyfiles
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA130 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  write:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa130/run-$GITHUB_RUN_ID; mkdir -p "$d"
+          t=$(date +%s)
+          python3 -c "
+          import os
+          d='$d'
+          for i in range(20000):
+              sub=os.path.join(d,'d%03d'%(i//200)); os.makedirs(sub,exist_ok=True)
+              open(os.path.join(sub,'f%05d.o'%i),'wb').write(os.urandom(10240))
+          "
+          echo done > "$HOME/.xenoci-disk/qa130/marker-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA130 write files=$(find "$d" -type f | wc -l | tr -d ' ') size=[$(du -sh "$d" | cut -f1)] secs=$(( $(date +%s) - t )) runner=$RUNNER_NAME t=$(date +%s)"
+  right_after:
+    needs: write
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa130
+          echo "::notice::QA130 right_after markers=[$(ls $q 2>/dev/null | grep marker | tr '\n' ' ')] files_this_run=$(find $q/run-$GITHUB_RUN_ID -type f 2>/dev/null | wc -l | tr -d ' ') runner=$RUNNER_NAME t=$(date +%s)"
+          exit 1
+  pause:
+    needs: right_after
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 120
+          echo "::notice::QA130 pause 120s, exits 1 so it saves nothing"; exit 1
+  later:
+    needs: pause
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa130
+          echo "::notice::QA130 later markers=[$(ls $q 2>/dev/null | grep marker | tr '\n' ' ')] files_this_run=$(find $q/run-$GITHUB_RUN_ID -type f 2>/dev/null | wc -l | tr -d ' ') runner=$RUNNER_NAME t=$(date +%s)"
+          rm -rf "$HOME/.xenoci-disk/qa130"; sync
+          echo "::notice::QA130 later removed qa130"
