@@ -1,0 +1,47 @@
+name: qa161-firstread
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA161 settle t=$(date +%s)"
+  p1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g161"; rm -rf "$w"; mkdir -p "$w/Sources/Gen" "$w/Sources/Show"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen"), .executableTarget(name: "Show", dependencies: ["Gen"])])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public init() {}; public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          printf 'import Gen\nprint(S001().a)\n' > "$w/Sources/Show/main.swift"
+          cd "$w"; t=$(date +%s); swift build >/tmp/p1.log 2>&1; r=$?; s=$(( $(date +%s) - t ))
+          echo "::notice::QA161 p1 build=$r/${s}s build_kb=$(du -skL .build | cut -f1) files=$(find -L .build -type f | wc -l | tr -d ' ') mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  p2:
+    needs: p1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g161"
+          if [ ! -d "$w" ]; then echo "::notice::QA161 p2 g161 missing runner=$RUNNER_NAME"; exit 1; fi
+          cd "$w"
+          t=$(date +%s); find -L .build -type f -print0 | xargs -0 cat >/dev/null 2>&1; find . -path ./.build -prune -o -type f -print0 | xargs -0 cat >/dev/null 2>&1; rd=$(( $(date +%s) - t ))
+          t=$(date +%s); swift build >/tmp/b1.log 2>&1; r1=$?; s1=$(( $(date +%s) - t ))
+          t=$(date +%s); swift build >/tmp/b2.log 2>&1; r2=$?; s2=$(( $(date +%s) - t ))
+          echo "::notice::QA161 p2 prefetch_read=${rd}s then nochange_build=$r1/${s1}s then again=$r2/${s2}s mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  p3:
+    needs: p2
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g161"
+          if [ ! -d "$w" ]; then echo "::notice::QA161 p3 g161 missing runner=$RUNNER_NAME"; exit 1; fi
+          cd "$w"
+          t=$(date +%s); swift build >/tmp/b1.log 2>&1; r1=$?; s1=$(( $(date +%s) - t ))
+          t=$(date +%s); swift build >/tmp/b2.log 2>&1; r2=$?; s2=$(( $(date +%s) - t ))
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA161 p3 no_prefetch nochange_build=$r1/${s1}s then again=$r2/${s2}s mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g161 deleted)"
