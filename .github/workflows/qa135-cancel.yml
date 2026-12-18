@@ -1,0 +1,40 @@
+name: qa135-cancel
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA135 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  long:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          q=$HOME/.xenoci-disk/qa135; mkdir -p "$q"
+          echo x > "$q/long-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA135 long wrote marker, cancelling own run runner=$RUNNER_NAME t=$(date +%s)"
+          curl -s -o /dev/null -w "cancel_http=%{http_code}\n" -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
+          for i in $(seq 1 30); do sleep 10; echo "still running $((i*10))s t=$(date +%s)"; done
+          echo "::notice::QA135 long was NOT cancelled after 300s"
+  after:
+    needs: long
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa135
+          echo "::notice::QA135 after long_result=${{ needs.long.result }} sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          rm -rf "$q"; sync
