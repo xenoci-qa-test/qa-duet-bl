@@ -1,0 +1,48 @@
+name: qa126-settle
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA126 settle waited 60s for push jobs, exits 1 so it saves nothing runner=$RUNNER_NAME t=$(date +%s)"; exit 1
+  write:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa126; mkdir -p "$d"
+          head -c 209715200 /dev/urandom > "$d/big-$GITHUB_RUN_ID"
+          echo x > "$d/small-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA126 write big=200M small=1 runner=$RUNNER_NAME t=$(date +%s)"
+  right_after:
+    needs: write
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa126
+          echo "::notice::QA126 right_after sees=[$(ls -l $d 2>/dev/null | awk 'NR>1{print $9":"$5}' | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          exit 1
+  pause:
+    needs: right_after
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 120
+          echo "::notice::QA126 pause 120s, exits 1 so it saves nothing t=$(date +%s)"; exit 1
+  later:
+    needs: pause
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          d=$HOME/.xenoci-disk/qa126
+          echo "::notice::QA126 later sees=[$(ls -l $d 2>/dev/null | awk 'NR>1{print $9":"$5}' | tr '\n' ' ')] qa125=[$(ls $HOME/.xenoci-disk/qa125 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
