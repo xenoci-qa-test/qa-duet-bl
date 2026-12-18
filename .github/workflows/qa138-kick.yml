@@ -1,0 +1,22 @@
+name: qa138-kick
+on:
+  workflow_run:
+    workflows: [qa138-rerun]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  kick:
+    if: ${{ github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RID: ${{ github.event.workflow_run.id }}
+        run: |
+          code=$(curl -s -o /tmp/r.json -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RID/rerun-failed-jobs")
+          echo "::notice::QA138 kick rerun-failed-jobs run=$RID http=$code t=$(date +%s)"
+          [ "$code" = 201 ] || { cat /tmp/r.json; exit 1; }

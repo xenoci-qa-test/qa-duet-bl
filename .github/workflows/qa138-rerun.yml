@@ -1,0 +1,32 @@
+name: qa138-rerun
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then sleep 60; fi
+          echo "::notice::QA138 settle attempt=$GITHUB_RUN_ATTEMPT, exits 1 so it saves nothing"; exit 1
+  flaky:
+    needs: settle
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa138; mkdir -p "$q"
+          seen=$(ls $q 2>/dev/null | tr '\n' ' ')
+          echo x > "$q/attempt$GITHUB_RUN_ATTEMPT-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA138 flaky attempt=$GITHUB_RUN_ATTEMPT sees=[$seen] runner=$RUNNER_NAME t=$(date +%s)"
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then echo "QA138 fails on attempt 1 on purpose"; exit 1; fi
+  after:
+    needs: flaky
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa138
+          echo "::notice::QA138 after attempt=$GITHUB_RUN_ATTEMPT flaky=${{ needs.flaky.result }} sees=[$(ls $q 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME t=$(date +%s)"
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then rm -rf "$q"; sync; fi
