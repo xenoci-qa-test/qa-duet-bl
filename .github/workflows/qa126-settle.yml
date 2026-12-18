@@ -21,6 +21,7 @@ jobs:
           echo "::notice::QA126 write big=200M small=1 runner=$RUNNER_NAME t=$(date +%s)"
   right_after:
     needs: write
+    if: always()
     runs-on: xenobox-macos-latest
     steps:
       - shell: bash {0}
