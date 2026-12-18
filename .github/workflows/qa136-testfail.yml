@@ -8,8 +8,8 @@ jobs:
         run: |
           rm -rf t && mkdir -p t/Sources/Calc t/Tests/CalcTests && cd t
           printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "Calc", targets: [.target(name: "Calc"), .testTarget(name: "CalcTests", dependencies: ["Calc"])])' > Package.swift
-          printf '%s\n' 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/Calc/Calc.swift
-          printf '%s\n' 'import XCTest' '@testable import Calc' 'final class CalcTests: XCTestCase {' '    func testAddPasses() { XCTAssertEqual(add(2, 2), 4) }' '    func testAddFails() { XCTAssertEqual(add(2, 2), 5, "QA136 on purpose") }' '    func testSkipped() throws { throw XCTSkip("QA136 skip") }' '}' > Tests/CalcTests/CalcTests.swift
+          printf '%s\n' 'public func plus(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/Calc/Calc.swift
+          printf '%s\n' 'import XCTest' '@testable import Calc' 'final class CalcTests: XCTestCase {' '    func testAddPasses() { XCTAssertEqual(plus(2, 2), 4) }' '    func testAddFails() { XCTAssertEqual(plus(2, 2), 5, "QA136 on purpose") }' '    func testSkipped() throws { throw XCTSkip("QA136 skip") }' '}' > Tests/CalcTests/CalcTests.swift
           t0=$(date +%s)
           swift test > /tmp/t.log 2>&1; rc=$?
           grep -E "error:|Executed|skipped" /tmp/t.log | head -5
