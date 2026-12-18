@@ -1,0 +1,48 @@
+name: qa145-artifact2
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA145 settle t=$(date +%s)"
+  up:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          mkdir -p out
+          head -c 209715200 /dev/urandom > out/big.bin
+          for i in $(seq 1 300); do echo "file $i" > out/small-$i.txt; done
+          (cd out && shasum -a 256 big.bin > sum.txt)
+          sp=$(curl -s -o /dev/null -w '%{speed_download}' 'https://speed.cloudflare.com/__down?bytes=104857600')
+          echo "::notice::QA145 up raw_download_100MB=$(( ${sp%.*} / 1048576 ))MB/s disk=[$(df -h $HOME/.xenoci-disk 2>&1 | awk 'NR==2{print $4}')]"
+          echo "UP_T0=$(date +%s)" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa145
+          path: out/
+          retention-days: 1
+      - shell: bash {0}
+        run: echo "::notice::QA145 upload secs=$(( $(date +%s) - UP_T0 )) runner=$RUNNER_NAME"
+  down:
+    needs: up
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          echo "::notice::QA145 down disk=[$(ls -d $HOME/.xenoci-disk 2>&1) $(df -h $HOME/.xenoci-disk 2>&1 | awk 'NR==2{print $4}')]"
+          echo "DN_T0=$(date +%s)" >> $GITHUB_ENV
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa145
+          path: got/
+      - shell: bash {0}
+        run: |
+          secs=$(( $(date +%s) - DN_T0 ))
+          ok=$(cd got && shasum -a 256 -c sum.txt 2>&1 | tail -1)
+          sp=$(curl -s -o /dev/null -w '%{speed_download}' 'https://speed.cloudflare.com/__down?bytes=104857600')
+          echo "::notice::QA145 download secs=$secs files=$(ls got | wc -l | tr -d ' ') check=[$ok] raw_download_100MB=$(( ${sp%.*} / 1048576 ))MB/s runner=$RUNNER_NAME"
