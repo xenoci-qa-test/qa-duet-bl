@@ -1,0 +1,40 @@
+name: qa159-spm2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA159 settle t=$(date +%s)"
+  s1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g159"; rm -rf "$w" /tmp/sb159; mkdir -p "$w/Sources/Gen"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          cd "$w"
+          sb() { touch /tmp/mk159; sleep 1; local t=$(date +%s); swift build $1 >"$2" 2>&1; local r=$?; echo "$r/$(( $(date +%s) - t ))s/new_o=$(find "$3" -name '*.o' -newer /tmp/mk159 2>/dev/null | wc -l | tr -d ' ')/all_o=$(find "$3" -name '*.o' 2>/dev/null | wc -l | tr -d ' ')"; }
+          b1=$(sb "--build-path /tmp/sb159" /tmp/b1.log /tmp/sb159); b2=$(sb "--build-path /tmp/sb159" /tmp/b2.log /tmp/sb159)
+          a1=$(sb "" /tmp/a1.log .build); a2=$(sb "" /tmp/a2.log .build)
+          ex=$(find .build -name '*.o' | head -1 | xargs basename 2>/dev/null)
+          rm -rf /tmp/sb159
+          echo "::notice::QA159 s1 order=[tmp, ws] tmp=[$b1 then $b2] ws=[$a1 then $a2] (rc/secs/new_o=이번 빌드에 새로 만든 .o/all_o) example_o=[$ex] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  s2:
+    needs: s1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g159"
+          if [ ! -d "$w/.build" ]; then echo "::notice::QA159 s2 .build missing runner=$RUNNER_NAME"; exit 1; fi
+          cd "$w"
+          sb() { touch /tmp/mk159; sleep 1; local t=$(date +%s); swift build >"$1" 2>&1; local r=$?; echo "$r/$(( $(date +%s) - t ))s/new_o=$(find .build -name '*.o' -newer /tmp/mk159 2>/dev/null | wc -l | tr -d ' ')/all_o=$(find .build -name '*.o' 2>/dev/null | wc -l | tr -d ' ')"; }
+          n1=$(sb /tmp/n1.log)
+          sed -i '' 's/a = 1 }/a = 5 }/' Sources/Gen/F001.swift; e1=$(sb /tmp/e1.log)
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA159 s2 nochange=[$n1] edit_F001=[$e1] (rc/secs/new_o/all_o) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME (g159 deleted)"
