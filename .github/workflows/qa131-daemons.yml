@@ -1,0 +1,55 @@
+name: qa131-daemons
+on: workflow_dispatch
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          sleep 60
+          echo "::notice::QA131 settle waited 60s, exits 1 so it saves nothing"; exit 1
+  build_keep:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa131; mkdir -p "$q"
+          rm -rf src; git clone -q --depth 1 https://github.com/apple/swift-collections src; cd src
+          t=$(date +%s); xcodebuild -scheme swift-collections-Package -destination 'generic/platform=macOS' -derivedDataPath "$q/dd-keep" build > /tmp/x.log 2>&1; rc=$?
+          echo keep > "$q/marker-keep-$GITHUB_RUN_ID"; sync
+          echo "::notice::QA131 build_keep rc=$rc secs=$(( $(date +%s) - t )) dd=[$(du -sh "$q/dd-keep" | cut -f1)] left_running=[$(ps -axo comm | grep -E 'BuildService|swift-frontend|sourcekit|clang' | xargs -n1 basename 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ',')] runner=$RUNNER_NAME t=$(date +%s)"
+  check_keep:
+    needs: build_keep
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa131
+          echo "::notice::QA131 check_keep markers=[$(ls $q 2>/dev/null | grep marker | tr '\n' ' ')] dd_keep=[$(du -sh $q/dd-keep 2>/dev/null | cut -f1)] t=$(date +%s)"
+          exit 1
+  build_kill:
+    needs: check_keep
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa131; mkdir -p "$q"
+          rm -rf src; git clone -q --depth 1 https://github.com/apple/swift-collections src; cd src
+          t=$(date +%s); xcodebuild -scheme swift-collections-Package -destination 'generic/platform=macOS' -derivedDataPath "$q/dd-kill" build > /tmp/x.log 2>&1; rc=$?
+          echo kill > "$q/marker-kill-$GITHUB_RUN_ID"
+          pkill -f SWBBuildService; pkill -f XCBBuildService; pkill -f sourcekit; sleep 3; sync
+          echo "::notice::QA131 build_kill rc=$rc secs=$(( $(date +%s) - t )) dd=[$(du -sh "$q/dd-kill" | cut -f1)] left_running=[$(ps -axo comm | grep -E 'BuildService|swift-frontend|sourcekit|clang' | xargs -n1 basename 2>/dev/null | sort | uniq -c | tr -s ' ' | tr '\n' ',')] runner=$RUNNER_NAME t=$(date +%s)"
+  check_kill:
+    needs: build_kill
+    if: always()
+    runs-on: xenobox-macos-latest
+    steps:
+      - shell: bash {0}
+        run: |
+          q=$HOME/.xenoci-disk/qa131
+          echo "::notice::QA131 check_kill markers=[$(ls $q 2>/dev/null | grep marker | tr '\n' ' ')] dd_kill=[$(du -sh $q/dd-kill 2>/dev/null | cut -f1)] dd_keep=[$(du -sh $q/dd-keep 2>/dev/null | cut -f1)] t=$(date +%s)"
+          rm -rf "$HOME/.xenoci-disk/qa131"; sync
