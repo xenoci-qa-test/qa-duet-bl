@@ -13,7 +13,7 @@ jobs:
           echo "::notice::QA135 settle waited 60s, exits 1 so it saves nothing"; exit 1
   long:
     needs: settle
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: xenobox-macos-latest
     steps:
       - shell: bash {0}
