@@ -1,0 +1,56 @@
+name: qa179-chain2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA179 settle t=$(date +%s)"
+  n1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: echo "::notice::QA179 n1 noop t=$(date +%s) runner=$RUNNER_NAME"
+  n2:
+    needs: n1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          mkdir -p "$GITHUB_WORKSPACE/g179"; dd if=/dev/urandom of="$GITHUB_WORKSPACE/g179/f.bin" bs=1m count=10 2>/dev/null; sync
+          echo "::notice::QA179 n2 new10MB md5=$(md5 -q "$GITHUB_WORKSPACE/g179/f.bin" | cut -c1-8) t=$(date +%s) runner=$RUNNER_NAME"
+  n3:
+    needs: n2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          before=$(md5 -q "$GITHUB_WORKSPACE/g179/f.bin" 2>/dev/null | cut -c1-8)
+          dd if=/dev/urandom bs=1m count=1 2>/dev/null >> "$GITHUB_WORKSPACE/g179/f.bin"; sync
+          echo "::notice::QA179 n3 append1MB before=${before:-none} after=$(md5 -q "$GITHUB_WORKSPACE/g179/f.bin" | cut -c1-8) t=$(date +%s) runner=$RUNNER_NAME"
+  n4:
+    needs: n3
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: echo "::notice::QA179 n4 noop md5=$(md5 -q "$GITHUB_WORKSPACE/g179/f.bin" 2>/dev/null | cut -c1-8) t=$(date +%s) runner=$RUNNER_NAME"
+  n5:
+    needs: n4
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          rm -rf "$GITHUB_WORKSPACE/g179"; sync
+          echo "::notice::QA179 n5 deleted t=$(date +%s) runner=$RUNNER_NAME"
+  n6:
+    needs: n5
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: echo "::notice::QA179 n6 noop exists=$([ -e "$GITHUB_WORKSPACE/g179" ] && echo yes || echo no) t=$(date +%s) runner=$RUNNER_NAME"
