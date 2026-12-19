@@ -1,0 +1,35 @@
+name: qa163-coldtool
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA163 settle t=$(date +%s)"
+  warm:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          tm() { local t=$(python3 -c 'import time;print(time.time())'); "$@" >/dev/null 2>&1; local r=$?; python3 -c "import time;print('%d/%.1fs'%($r,time.time()-$t))"; }
+          tc="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
+          t=$(date +%s); kb=$(find "$tc/usr/bin" "$tc/usr/lib" -maxdepth 1 -type f -size +1M -print0 | xargs -0 du -skc | tail -1 | cut -f1); find "$tc/usr/bin" "$tc/usr/lib" -maxdepth 1 -type f -size +1M -print0 | xargs -0 cat >/dev/null 2>&1; rd=$(( $(date +%s) - t ))
+          w=/tmp/g163; rm -rf $w; mkdir -p $w/Sources/Gen; printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen")])\n' > $w/Package.swift; echo 'public let a = 1' > $w/Sources/Gen/A.swift; cd $w
+          v1=$(tm swift --version); v2=$(tm swift --version); d1=$(tm swift package dump-package); d2=$(tm swift package dump-package); b1=$(tm swift build); b2=$(tm swift build)
+          cd /; rm -rf $w
+          echo "::notice::QA163 warm prefetch_toolchain=${kb}KB/${rd}s swift_version=[$v1 then $v2] dump=[$d1 then $d2] build=[$b1 then $b2] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  cold:
+    needs: warm
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          tm() { local t=$(python3 -c 'import time;print(time.time())'); "$@" >/dev/null 2>&1; local r=$?; python3 -c "import time;print('%d/%.1fs'%($r,time.time()-$t))"; }
+          w=/tmp/g163; rm -rf $w; mkdir -p $w/Sources/Gen; printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen")])\n' > $w/Package.swift; echo 'public let a = 1' > $w/Sources/Gen/A.swift; cd $w
+          v1=$(tm swift --version); v2=$(tm swift --version); d1=$(tm swift package dump-package); d2=$(tm swift package dump-package); b1=$(tm swift build); b2=$(tm swift build)
+          x1=$(tm xcodebuild -version); x2=$(tm xcodebuild -version)
+          cd /; rm -rf $w
+          echo "::notice::QA163 cold no_prefetch swift_version=[$v1 then $v2] dump=[$d1 then $d2] build=[$b1 then $b2] xcodebuild_version=[$x1 then $x2] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
