@@ -1,0 +1,51 @@
+name: qa174-mtrace3
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA174 settle t=$(date +%s)"
+  prep:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g174"; rm -rf "$w"; mkdir -p "$w/Sources/Gen" "$w/Sources/Show"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen"), .executableTarget(name: "Show", dependencies: ["Gen"])])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public init() {}; public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          printf 'import Gen\nprint("a=\\(S001().a)")\n' > "$w/Sources/Show/main.swift"
+          cd "$w"; swift build >/tmp/p.log 2>&1; r=$?; v=$(swift run -q Show 2>/dev/null | tail -1)
+          echo "::notice::QA174 prep build_rc=$r show=[$v] expect=[a=1] runner=$RUNNER_NAME"
+  race:
+    needs: prep
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        val: [11, 22, 33]
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g174"
+          if [ ! -d "$w" ]; then echo "::notice::QA174 race g174 missing runner=$RUNNER_NAME"; exit 1; fi
+          cd "$w"
+          sed -i '' 's/a = 1 }/a = ${{ matrix.val }} }/' Sources/Gen/F001.swift
+          m0=$(stat -f %m Sources/Gen/F001.swift); t0=$(date +%s)
+          sleep 15
+          m1=$(stat -f %m Sources/Gen/F001.swift); c=$(cat Sources/Gen/F001.swift)
+          swift build >/tmp/r.log 2>&1; r=$?; v=$(swift run -q Show 2>/dev/null | tail -1)
+          echo "::notice::QA174 race val=${{ matrix.val }} edit_mtime=$m0 now=$t0 mtime_after_15s=$m1 f001=[$c] build_rc=$r show=[$v] expect=[a=${{ matrix.val }}] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  clean:
+    needs: race
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g174"; c=$(cat "$w/Sources/Gen/F001.swift" 2>/dev/null)
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA174 clean f001_seen_by_next_job=[$c] expect=[only the write-mode race job value is kept] runner=$RUNNER_NAME (g174 deleted)"
