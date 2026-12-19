@@ -1,0 +1,36 @@
+name: qa176-label2
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  upper:
+    runs-on: XenoBox-macOS-Latest
+    steps:
+      - run: echo "::notice::QA176 upper label=XenoBox-macOS-Latest runner=$RUNNER_NAME"
+  block:
+    runs-on:
+      labels: [xenobox-macos-latest]
+    steps:
+      - run: echo "::notice::QA176 block label=labels:[xenobox-macos-latest] runner=$RUNNER_NAME"
+  expr:
+    strategy:
+      matrix:
+        os: [xenobox-macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo "::notice::QA176 expr label=matrix xenobox-macos-latest runner=$RUNNER_NAME"
+  mac:
+    runs-on: macos-latest-xenobox
+    steps:
+      - run: echo "::notice::QA176 mac label=macos-latest-xenobox runner=$RUNNER_NAME"
+  guard:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 120
+          curl -sS -X POST -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/cancel" -o /dev/null -w "cancel_http=%{http_code}\n"
