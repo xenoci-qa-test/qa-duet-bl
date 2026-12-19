@@ -1,0 +1,82 @@
+name: qa197-limit
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA197 settle t=$(date +%s)"
+  w08:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big197*.bin big197*.md5
+          dd if=/dev/urandom of=big197_08.bin bs=1m count=800 2>/dev/null; sync
+          md5 -q big197_08.bin > big197_08.md5
+          echo "::notice::QA197 w08 size_mb=800 md5=$(cut -c1-8 big197_08.md5) end_utc=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r08:
+    needs: w08
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big197_08.bin ] && echo yes || echo no)
+          sum=$(md5 -q big197_08.bin 2>/dev/null); want=$(cat big197_08.md5 2>/dev/null)
+          match=$([ -n "$sum" ] && [ "$sum" = "$want" ] && echo ok || echo bad)
+          rm -f big197_08.bin big197_08.md5; sync
+          echo "::notice::QA197 r08 have=$have md5_match=$match start_utc=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  w11:
+    needs: r08
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big197*.bin big197*.md5
+          dd if=/dev/urandom of=big197_11.bin bs=1m count=1100 2>/dev/null; sync
+          md5 -q big197_11.bin > big197_11.md5
+          echo "::notice::QA197 w11 size_mb=1100 md5=$(cut -c1-8 big197_11.md5) end_utc=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r11:
+    needs: w11
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big197_11.bin ] && echo yes || echo no)
+          sum=$(md5 -q big197_11.bin 2>/dev/null); want=$(cat big197_11.md5 2>/dev/null)
+          match=$([ -n "$sum" ] && [ "$sum" = "$want" ] && echo ok || echo bad)
+          rm -f big197_11.bin big197_11.md5; sync
+          echo "::notice::QA197 r11 have=$have md5_match=$match start_utc=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  w13:
+    needs: r11
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big197*.bin big197*.md5
+          dd if=/dev/urandom of=big197_13.bin bs=1m count=1300 2>/dev/null; sync
+          md5 -q big197_13.bin > big197_13.md5
+          echo "::notice::QA197 w13 size_mb=1300 md5=$(cut -c1-8 big197_13.md5) end_utc=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r13:
+    needs: w13
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big197_13.bin ] && echo yes || echo no)
+          sum=$(md5 -q big197_13.bin 2>/dev/null); want=$(cat big197_13.md5 2>/dev/null)
+          match=$([ -n "$sum" ] && [ "$sum" = "$want" ] && echo ok || echo bad)
+          rm -f big197_13.bin big197_13.md5; sync
+          echo "::notice::QA197 r13 have=$have md5_match=$match start_utc=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
