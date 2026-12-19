@@ -1,0 +1,115 @@
+name: qa194-spmcache
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA194 settle t=$(date +%s)"
+  s1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          C="$HOME/Library/Caches/org.swift.swiftpm"
+          kind=$([ -L "$C" ] && echo link || ([ -d "$C" ] && echo dir || echo none))
+          before_kb=$(du -skL "$C" 2>/dev/null | cut -f1)
+          P=/tmp/p194; rm -rf "$P"; mkdir -p "$P/Sources/App"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "App",
+            platforms: [.macOS(.v13)],
+            dependencies: [
+              .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+              .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+              .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0")
+            ],
+            targets: [.executableTarget(name: "App", dependencies: [
+              .product(name: "ArgumentParser", package: "swift-argument-parser"),
+              .product(name: "Collections", package: "swift-collections"),
+              .product(name: "Logging", package: "swift-log")])]
+          )
+          SWIFT
+          echo 'import ArgumentParser; import Collections; import Logging; print("ok")' > "$P/Sources/App/main.swift"
+          a=$(ms); swift package --package-path "$P" resolve >/tmp/r194.log 2>&1; rc=$?; b=$(ms)
+          after_kb=$(du -skL "$C" 2>/dev/null | cut -f1)
+          echo "::notice::QA194 $GITHUB_JOB cache_kind=$kind cache_kb_before=${before_kb:-0} cache_kb_after=${after_kb:-0} resolve_rc=$rc resolve_ms=$((b-a)) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          grep -i -E 'fetch|cache|clon' /tmp/r194.log | head -6
+          rm -rf "$P"
+  s2:
+    needs: s1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          C="$HOME/Library/Caches/org.swift.swiftpm"
+          kind=$([ -L "$C" ] && echo link || ([ -d "$C" ] && echo dir || echo none))
+          before_kb=$(du -skL "$C" 2>/dev/null | cut -f1)
+          P=/tmp/p194; rm -rf "$P"; mkdir -p "$P/Sources/App"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "App",
+            platforms: [.macOS(.v13)],
+            dependencies: [
+              .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+              .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+              .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0")
+            ],
+            targets: [.executableTarget(name: "App", dependencies: [
+              .product(name: "ArgumentParser", package: "swift-argument-parser"),
+              .product(name: "Collections", package: "swift-collections"),
+              .product(name: "Logging", package: "swift-log")])]
+          )
+          SWIFT
+          echo 'import ArgumentParser; import Collections; import Logging; print("ok")' > "$P/Sources/App/main.swift"
+          a=$(ms); swift package --package-path "$P" resolve >/tmp/r194.log 2>&1; rc=$?; b=$(ms)
+          after_kb=$(du -skL "$C" 2>/dev/null | cut -f1)
+          echo "::notice::QA194 $GITHUB_JOB cache_kind=$kind cache_kb_before=${before_kb:-0} cache_kb_after=${after_kb:-0} resolve_rc=$rc resolve_ms=$((b-a)) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          grep -i -E 'fetch|cache|clon' /tmp/r194.log | head -6
+          rm -rf "$P"
+  s3:
+    needs: s2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          C="$HOME/Library/Caches/org.swift.swiftpm"
+          kind=$([ -L "$C" ] && echo link || ([ -d "$C" ] && echo dir || echo none))
+          before_kb=$(du -skL "$C" 2>/dev/null | cut -f1)
+          P=/tmp/p194; rm -rf "$P"; mkdir -p "$P/Sources/App"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "App",
+            platforms: [.macOS(.v13)],
+            dependencies: [
+              .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+              .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+              .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0")
+            ],
+            targets: [.executableTarget(name: "App", dependencies: [
+              .product(name: "ArgumentParser", package: "swift-argument-parser"),
+              .product(name: "Collections", package: "swift-collections"),
+              .product(name: "Logging", package: "swift-log")])]
+          )
+          SWIFT
+          echo 'import ArgumentParser; import Collections; import Logging; print("ok")' > "$P/Sources/App/main.swift"
+          a=$(ms); swift package --package-path "$P" resolve >/tmp/r194.log 2>&1; rc=$?; b=$(ms)
+          after_kb=$(du -skL "$C" 2>/dev/null | cut -f1)
+          echo "::notice::QA194 $GITHUB_JOB cache_kind=$kind cache_kb_before=${before_kb:-0} cache_kb_after=${after_kb:-0} resolve_rc=$rc resolve_ms=$((b-a)) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          grep -i -E 'fetch|cache|clon' /tmp/r194.log | head -6
+          rm -rf "$P"
