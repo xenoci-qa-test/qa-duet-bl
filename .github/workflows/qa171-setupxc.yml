@@ -1,0 +1,22 @@
+name: qa171-setupxc
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  sx:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        xcode: ['26.0', 'latest-stable', '26.6', '25.4']
+    runs-on: xenobox-macos-latest
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        id: sx
+        continue-on-error: true
+        with:
+          xcode-version: ${{ matrix.xcode }}
+      - run: |
+          v=$(xcodebuild -version 2>/dev/null | head -1); p=$(xcode-select -p)
+          echo "::notice::QA171 sx want=${{ matrix.xcode }} action_outcome=${{ steps.sx.outcome }} action_version=[${{ steps.sx.outputs.version }}] action_path=[${{ steps.sx.outputs.path }}] xcodebuild=[$v] selected=[$p] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
