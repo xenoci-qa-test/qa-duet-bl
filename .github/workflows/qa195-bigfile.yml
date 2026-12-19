@@ -1,0 +1,52 @@
+name: qa195-bigfile
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA195 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          cd "$GITHUB_WORKSPACE"
+          df_before=$(df -k . | awk 'NR==2{print $2" total_kb "$4" free_kb"}')
+          a=$(ms); dd if=/dev/urandom of=big195.bin bs=1m count=1500 2>/dev/null; rc=$?; b=$(ms); sync; c=$(ms)
+          sum=$(md5 -q big195.bin 2>/dev/null)
+          df_after=$(df -k . | awk 'NR==2{print $4" free_kb"}')
+          echo "$sum" > big195.md5
+          echo "::notice::QA195 w dd_rc=$rc write_ms=$((b-a)) sync_ms=$((c-b)) size=$(stat -f %z big195.bin) md5=${sum:0:8} df_before=[$df_before] df_after=[$df_after] mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big195.bin ] && echo yes || echo no)
+          a=$(ms); sum=$(md5 -q big195.bin 2>/dev/null); b=$(ms)
+          want=$(cat big195.md5 2>/dev/null)
+          match=$([ -n "$sum" ] && [ "$sum" = "$want" ] && echo ok || echo bad)
+          rm -f big195.bin big195.md5; sync
+          df_now=$(df -k . | awk 'NR==2{print $4" free_kb"}')
+          echo "::notice::QA195 r have=$have md5_match=$match read_ms=$((b-a)) df_after_rm=[$df_now] mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  chk:
+    needs: r
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          gone=$([ -f big195.bin ] && echo no || echo yes)
+          df_now=$(df -k . | awk 'NR==2{print $2" total_kb "$4" free_kb"}')
+          echo "::notice::QA195 chk file_gone=$gone df=[$df_now] mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
