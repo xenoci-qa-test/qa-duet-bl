@@ -1,0 +1,42 @@
+name: qa168-mtrace
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA168 settle t=$(date +%s)"
+  p1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g168"; rm -rf "$w"; mkdir -p "$w/Sources/Gen" "$w/Sources/Show"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", targets: [.target(name: "Gen"), .executableTarget(name: "Show", dependencies: ["Gen"])])\n' > "$w/Package.swift"
+          for i in $(seq -w 1 200); do printf 'public struct S%s { public init() {}; public var a = %d }\n' "$i" "$((10#$i))" > "$w/Sources/Gen/F$i.swift"; done
+          printf 'import Gen\nprint("a=\\(S001().a) b=\\(S003().a)")\n' > "$w/Sources/Show/main.swift"
+          cd "$w"; swift build >/tmp/p1.log 2>&1; r=$?; v=$(swift run -q Show 2>/dev/null | tail -1)
+          echo "::notice::QA168 p1 build_rc=$r show=[$v] expect=[a=1 b=3] runner=$RUNNER_NAME"
+  p2:
+    needs: p1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g168"
+          if [ ! -d "$w" ]; then echo "::notice::QA168 p2 g168 missing runner=$RUNNER_NAME"; exit 1; fi
+          cd "$w"
+          sed -i '' 's/a = 1 }/a = 2 }/' Sources/Gen/F001.swift
+          sed -i '' 's/a = 3 }/a = 33 }/' Sources/Gen/F003.swift; sed -i '' 's/a = 33 }/a = 3 }/' Sources/Gen/F003.swift
+          touch Sources/Gen/F002.swift
+          printf 'public struct S201 { public init() {}; public var a = 201 }\n' > Sources/Gen/F201.swift
+          m0="F001=$(stat -f %m Sources/Gen/F001.swift) F002=$(stat -f %m Sources/Gen/F002.swift) F003=$(stat -f %m Sources/Gen/F003.swift) F201=$(stat -f %m Sources/Gen/F201.swift) now=$(date +%s)"
+          sleep 20
+          m1="F001=$(stat -f %m Sources/Gen/F001.swift) F002=$(stat -f %m Sources/Gen/F002.swift) F003=$(stat -f %m Sources/Gen/F003.swift) F201=$(stat -f %m Sources/Gen/F201.swift)"
+          c1=$(cat Sources/Gen/F001.swift); e201=$([ -f Sources/Gen/F201.swift ] && echo yes || echo no)
+          swift build >/tmp/p2.log 2>&1; r=$?; v=$(swift run -q Show 2>/dev/null | tail -1)
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA168 p2 mtime_right_after_edit=[$m0] mtime_after_20s=[$m1] f001=[$c1] f201_exists=$e201 build_rc=$r show=[$v] expect=[a=2 b=3] runner=$RUNNER_NAME (g168 deleted)"
