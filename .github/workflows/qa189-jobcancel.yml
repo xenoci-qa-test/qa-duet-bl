@@ -1,0 +1,43 @@
+name: qa189-jobcancel
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA189 settle t=$(date +%s)"
+  victim:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    concurrency:
+      group: qa189-${{ github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - run: |
+          mkdir -p "$GITHUB_WORKSPACE/g189"; echo "victim-$(date +%s)" > "$GITHUB_WORKSPACE/g189/mark.txt"; sync
+          echo "::notice::QA189 victim start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 150
+          echo "QA189 victim should not finish"
+  delay:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 2
+    steps:
+      - run: sleep 45
+  killer:
+    needs: delay
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    concurrency:
+      group: qa189-${{ github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - run: |
+          echo "::notice::QA189 killer mark=[$(cat "$GITHUB_WORKSPACE/g189/mark.txt" 2>/dev/null || echo none)] t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf "$GITHUB_WORKSPACE/g189" "$GITHUB_WORKSPACE/g188" "$GITHUB_WORKSPACE/g187"; sync
