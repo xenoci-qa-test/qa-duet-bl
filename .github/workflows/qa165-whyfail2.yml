@@ -1,0 +1,53 @@
+name: qa165-whyfail2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA165 settle t=$(date +%s)"
+  cerr:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w=/tmp/g165; rm -rf $w; mkdir -p $w/Sources/Gen; cd $w
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen")])\n' > Package.swift
+          printf 'public struct Ok { public var a = 1 }\n' > Sources/Gen/Ok.swift
+          printf 'public struct Bad {\n    public var a: Int = "not an int"\n}\n' > Sources/Gen/Bad.swift
+          sc=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);w=d.get("workspace") or d.get("project");print(",".join(w["schemes"]))'); echo "schemes=$sc"; xcodebuild build -scheme Gen -destination 'generic/platform=macOS' > /tmp/c.log 2>&1; r=$?
+          grep -m2 "error:" /tmp/c.log
+          echo "::notice::QA165 cerr expect=fail rc=$r schemes=[$sc] expected_error=[Sources/Gen/Bad.swift:2] runner=$RUNNER_NAME"
+          exit $r
+  tfail:
+    needs: cerr
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w=/tmp/g165t; rm -rf $w; mkdir -p $w/Sources/Gen $w/Tests/GenTests; cd $w
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > Package.swift
+          printf 'public func plus(_ x: Int, _ y: Int) -> Int { x + y }\n' > Sources/Gen/P.swift
+          printf 'import XCTest\n@testable import Gen\nfinal class GenTests: XCTestCase {\n    func testPass() { XCTAssertEqual(plus(1, 1), 2) }\n    func testFail() { XCTAssertEqual(plus(1, 1), 3, "QA165 expected failure") }\n}\n' > Tests/GenTests/GenTests.swift
+          sc=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);w=d.get("workspace") or d.get("project");print(",".join(w["schemes"]))'); echo "schemes=$sc"; xcodebuild test -scheme Gen -destination 'platform=macOS' > /tmp/t.log 2>&1; r=$?
+          grep -m3 -E "error:|Executed" /tmp/t.log
+          echo "::notice::QA165 tfail expect=fail rc=$r schemes=[$sc] expected_fail=[GenTests.testFail Tests/GenTests/GenTests.swift:5] runner=$RUNNER_NAME"
+          exit $r
+  tcrash:
+    needs: tfail
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w=/tmp/g165c; rm -rf $w; mkdir -p $w/Sources/Gen $w/Tests/GenTests; cd $w
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > Package.swift
+          printf 'public func boom() -> Int {\n    let x: Int? = nil\n    return x!\n}\n' > Sources/Gen/Boom.swift
+          printf 'import XCTest\n@testable import Gen\nfinal class GenTests: XCTestCase {\n    func testCrash() { XCTAssertEqual(boom(), 1) }\n}\n' > Tests/GenTests/GenTests.swift
+          sc=$(xcodebuild -list -json 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);w=d.get("workspace") or d.get("project");print(",".join(w["schemes"]))'); echo "schemes=$sc"; xcodebuild test -scheme Gen -destination 'platform=macOS' > /tmp/k.log 2>&1; r=$?
+          grep -m3 -E "Fatal error|crash|Executed" /tmp/k.log
+          echo "::notice::QA165 tcrash expect=fail rc=$r schemes=[$sc] expected_crash=[Sources/Gen/Boom.swift:3 boom()] runner=$RUNNER_NAME"
+          exit $r
