@@ -1,0 +1,37 @@
+name: qa185-warm
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA185 settle t=$(date +%s)"
+  mk:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for t in A B C; do for d in $(seq 1 6); do mkdir -p "$GITHUB_WORKSPACE/g185/$t/d$d"; for f in $(seq 1 1000); do echo "$t-$d-$f" > "$GITHUB_WORKSPACE/g185/$t/d$d/f$f.txt"; done; done; done; sync
+          echo "::notice::QA185 mk files=$(find "$GITHUB_WORKSPACE/g185" -type f | wc -l | tr -d ' ') runner=$RUNNER_NAME"
+  rd:
+    needs: mk
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 9
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          G="$GITHUB_WORKSPACE/g185"
+          t0=$(ms); find "$G/A" -type f -exec cat {} + | wc -c >/dev/null; t1=$(ms)
+          tar -cf - -C "$G" B | wc -c >/dev/null; t2=$(ms)
+          find "$G/C" -type f -print0 | xargs -0 -P 8 -n 200 cat | wc -c >/dev/null; t3=$(ms)
+          find "$G/A" -type f -exec cat {} + | wc -c >/dev/null; t4=$(ms)
+          tar -cf - -C "$G" B | wc -c >/dev/null; t5=$(ms)
+          find "$G/C" -type f -print0 | xargs -0 -P 8 -n 200 cat | wc -c >/dev/null; t6=$(ms)
+          echo "::notice::QA185 rd cold_cat_A_ms=$((t1-t0)) cold_tar_B_ms=$((t2-t1)) cold_par8_C_ms=$((t3-t2)) warm_A_ms=$((t4-t3)) warm_B_ms=$((t5-t4)) warm_C_ms=$((t6-t5)) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          rm -rf "$G"; sync
