@@ -1,0 +1,71 @@
+name: qa193-spmresolve
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  r1:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          P=/tmp/p193; rm -rf "$P" /tmp/spm193; mkdir -p "$P/Sources/App"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "App",
+            platforms: [.macOS(.v13)],
+            dependencies: [
+              .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+              .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+              .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0")
+            ],
+            targets: [.executableTarget(name: "App", dependencies: [
+              .product(name: "ArgumentParser", package: "swift-argument-parser"),
+              .product(name: "Collections", package: "swift-collections"),
+              .product(name: "Logging", package: "swift-log")])]
+          )
+          SWIFT
+          echo 'import ArgumentParser; import Collections; import Logging; print("ok")' > "$P/Sources/App/main.swift"
+          a=$(ms); swift package --package-path "$P" --cache-path /tmp/spm193 resolve >/tmp/r193.log 2>&1; rc=$?; b=$(ms)
+          vers=$(grep -o '"version" : "[^"]*"' "$P/Package.resolved" | cut -d'"' -f4 | tr '\n' ',')
+          c=$(ms); swift build --package-path "$P" --cache-path /tmp/spm193 -c debug >/tmp/b193.log 2>&1; rb=$?; d=$(ms)
+          out=$("$P/.build/debug/App" 2>&1)
+          echo "::notice::QA193 $GITHUB_JOB resolve_rc=$rc resolve_ms=$((b-a)) versions=[$vers] build_rc=$rb build_ms=$((d-c)) run=[$out] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          tail -5 /tmp/r193.log
+          rm -rf "$P" /tmp/spm193
+  r2:
+    needs: r1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          P=/tmp/p193; rm -rf "$P" /tmp/spm193; mkdir -p "$P/Sources/App"
+          cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "App",
+            platforms: [.macOS(.v13)],
+            dependencies: [
+              .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+              .package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0"),
+              .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0")
+            ],
+            targets: [.executableTarget(name: "App", dependencies: [
+              .product(name: "ArgumentParser", package: "swift-argument-parser"),
+              .product(name: "Collections", package: "swift-collections"),
+              .product(name: "Logging", package: "swift-log")])]
+          )
+          SWIFT
+          echo 'import ArgumentParser; import Collections; import Logging; print("ok")' > "$P/Sources/App/main.swift"
+          a=$(ms); swift package --package-path "$P" --cache-path /tmp/spm193 resolve >/tmp/r193.log 2>&1; rc=$?; b=$(ms)
+          vers=$(grep -o '"version" : "[^"]*"' "$P/Package.resolved" | cut -d'"' -f4 | tr '\n' ',')
+          c=$(ms); swift build --package-path "$P" --cache-path /tmp/spm193 -c debug >/tmp/b193.log 2>&1; rb=$?; d=$(ms)
+          out=$("$P/.build/debug/App" 2>&1)
+          echo "::notice::QA193 $GITHUB_JOB resolve_rc=$rc resolve_ms=$((b-a)) versions=[$vers] build_rc=$rb build_ms=$((d-c)) run=[$out] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          tail -5 /tmp/r193.log
+          rm -rf "$P" /tmp/spm193
