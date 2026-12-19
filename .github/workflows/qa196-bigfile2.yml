@@ -1,0 +1,57 @@
+name: qa196-bigfile2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA196 settle t=$(date +%s)"
+  wz:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big196*.bin big196*.md5
+          dd if=/dev/zero of=big196z.bin bs=1m count=1500 2>/dev/null; sync
+          md5 -q big196z.bin > big196z.md5
+          echo "::notice::QA196 wz kind=zeros size=$(stat -f %z big196z.bin) md5=$(cut -c1-8 big196z.md5) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  rz:
+    needs: wz
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big196z.bin ] && echo yes || echo no)
+          sum=$(md5 -q big196z.bin 2>/dev/null); want=$(cat big196z.md5 2>/dev/null)
+          match=$([ -n "$sum" ] && [ "$sum" = "$want" ] && echo ok || echo bad)
+          rm -f big196z.bin big196z.md5; sync
+          echo "::notice::QA196 rz have=$have md5_match=$match mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  w4:
+    needs: rz
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          dd if=/dev/urandom of=big196r.bin bs=1m count=400 2>/dev/null; sync
+          md5 -q big196r.bin > big196r.md5
+          echo "::notice::QA196 w4 kind=random size=$(stat -f %z big196r.bin) md5=$(cut -c1-8 big196r.md5) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r4:
+    needs: w4
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big196r.bin ] && echo yes || echo no)
+          sum=$(md5 -q big196r.bin 2>/dev/null); want=$(cat big196r.md5 2>/dev/null)
+          match=$([ -n "$sum" ] && [ "$sum" = "$want" ] && echo ok || echo bad)
+          rm -f big196r.bin big196r.md5; sync
+          echo "::notice::QA196 r4 have=$have md5_match=$match mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
