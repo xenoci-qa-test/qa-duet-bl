@@ -1,0 +1,29 @@
+name: qa186-oldfiles
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA186 settle t=$(date +%s)"
+  old:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          W="$GITHUB_WORKSPACE"
+          gitn=$(find "$W/.git" -type f 2>/dev/null | wc -l | tr -d ' ')
+          alln=$(find "$W" -type f -not -path '*/.git/*' 2>/dev/null | wc -l | tr -d ' ')
+          a=$(ms); git -C "$W" status --porcelain >/dev/null 2>&1; b=$(ms)
+          find "$W/.git" -type f -exec cat {} + 2>/dev/null | wc -c >/dev/null; c=$(ms)
+          find "$W" -type f -not -path '*/.git/*' -exec cat {} + 2>/dev/null | wc -c >/dev/null; d=$(ms)
+          git -C "$W" status --porcelain >/dev/null 2>&1; e=$(ms)
+          find "$W" -type f -exec cat {} + 2>/dev/null | wc -c >/dev/null; f=$(ms)
+          echo "::notice::QA186 old git_files=$gitn work_files=$alln git_status_cold_ms=$((b-a)) cat_git_cold_ms=$((c-b)) cat_work_cold_ms=$((d-c)) git_status_warm_ms=$((e-d)) cat_all_warm_ms=$((f-e)) mac=[$(sysctl -n machdep.cpu.brand_string)] git=$(command -v git) runner=$RUNNER_NAME"
