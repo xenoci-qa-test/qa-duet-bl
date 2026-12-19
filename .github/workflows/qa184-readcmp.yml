@@ -1,0 +1,36 @@
+name: qa184-readcmp
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA184 settle t=$(date +%s)"
+  mk:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for d in $(seq 1 10); do mkdir -p "$GITHUB_WORKSPACE/g184/d$d"; for f in $(seq 1 2000); do echo "$d-$f" > "$GITHUB_WORKSPACE/g184/d$d/f$f.txt"; done; done; sync
+          echo "::notice::QA184 mk files=$(find "$GITHUB_WORKSPACE/g184" -type f | wc -l | tr -d ' ') runner=$RUNNER_NAME"
+  rd:
+    needs: mk
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          T=/tmp/t184
+          for d in $(seq 1 10); do mkdir -p "$T/d$d"; for f in $(seq 1 2000); do echo "$d-$f" > "$T/d$d/f$f.txt"; done; done; sync
+          a=$(ms); find "$T" -type f -exec cat {} + | wc -c >/dev/null; b=$(ms)
+          find "$GITHUB_WORKSPACE/g184" -type f -exec cat {} + | wc -c >/dev/null; c=$(ms)
+          find "$GITHUB_WORKSPACE/g184" -type f -exec cat {} + | wc -c >/dev/null; d=$(ms)
+          ws_fs=$(df -T hfs "$GITHUB_WORKSPACE" >/dev/null 2>&1 && echo hfs || echo other)
+          echo "::notice::QA184 rd tmp_cat_ms=$((b-a)) ws_cat_first_ms=$((c-b)) ws_cat_again_ms=$((d-c)) ws_fs=$ws_fs mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          rm -rf "$T" "$GITHUB_WORKSPACE/g184"; sync
