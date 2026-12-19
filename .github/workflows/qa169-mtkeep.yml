@@ -1,0 +1,44 @@
+name: qa169-mtkeep
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA169 settle t=$(date +%s)"
+  k1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g169"; rm -rf "$w"; mkdir -p "$w/data"
+          for i in $(seq -w 1 3000); do echo "row $i" > "$w/data/d$i.txt"; done
+          echo "pinned" > "$w/data/pinned.txt"; touch -t 202001020304.05 "$w/data/pinned.txt"
+          echo "::notice::QA169 k1 files=$(ls "$w/data" | wc -l | tr -d ' ') pinned_mtime=$(stat -f %m "$w/data/pinned.txt") d0001_mtime=$(stat -f %m "$w/data/d0001.txt") runner=$RUNNER_NAME"
+  k2:
+    needs: k1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          t0=$(date +%s); w="$GITHUB_WORKSPACE/g169"
+          if [ ! -d "$w" ]; then echo "::notice::QA169 k2 g169 missing runner=$RUNNER_NAME"; exit 1; fi
+          a0="pinned=$(stat -f %m "$w/data/pinned.txt") d0001=$(stat -f %m "$w/data/d0001.txt")"
+          echo "edited" > "$w/data/d0002.txt"; e0=$(stat -f %m "$w/data/d0002.txt")
+          sleep 30
+          a1="pinned=$(stat -f %m "$w/data/pinned.txt") d0001=$(stat -f %m "$w/data/d0001.txt") d0002=$(stat -f %m "$w/data/d0002.txt")/$(cat "$w/data/d0002.txt")"
+          echo "::notice::QA169 k2 step_start=$t0 at_start=[$a0] d0002_edit_mtime=$e0 after_30s=[$a1] expect=[pinned same as k1, d0002 edited kept] runner=$RUNNER_NAME"
+  k3:
+    needs: k2
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w="$GITHUB_WORKSPACE/g169"
+          if [ ! -d "$w" ]; then echo "::notice::QA169 k3 g169 missing runner=$RUNNER_NAME"; exit 1; fi
+          sleep 20
+          a1="pinned=$(stat -f %m "$w/data/pinned.txt") d0001=$(stat -f %m "$w/data/d0001.txt") d0002=$(stat -f %m "$w/data/d0002.txt")/$(cat "$w/data/d0002.txt")"
+          cd /; rm -rf "$w"; sync
+          echo "::notice::QA169 k3 next_job=[$a1] runner=$RUNNER_NAME (g169 deleted)"
