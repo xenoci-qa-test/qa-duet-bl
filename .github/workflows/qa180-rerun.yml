@@ -1,0 +1,31 @@
+name: qa180-rerun
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA180 settle attempt=$GITHUB_RUN_ATTEMPT t=$(date +%s)"
+  f:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          prev=$(cat "$GITHUB_WORKSPACE/g180/marks.txt" 2>/dev/null | tr '\n' ',')
+          mkdir -p "$GITHUB_WORKSPACE/g180"; echo "a$GITHUB_RUN_ATTEMPT-$(date +%s)" >> "$GITHUB_WORKSPACE/g180/marks.txt"; sync
+          echo "::notice::QA180 f attempt=$GITHUB_RUN_ATTEMPT prev_marks=[${prev}] t=$(date +%s) runner=$RUNNER_NAME"
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then echo "QA180 intentional failure on attempt 1"; exit 7; fi
+  g:
+    needs: f
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA180 g attempt=$GITHUB_RUN_ATTEMPT marks=[$(cat "$GITHUB_WORKSPACE/g180/marks.txt" 2>/dev/null | tr '\n' ',')] t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf "$GITHUB_WORKSPACE/g180"; sync
