@@ -1,0 +1,64 @@
+name: qa183-coldread
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA183 settle t=$(date +%s)"
+  mk:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for d in $(seq 1 10); do mkdir -p "$GITHUB_WORKSPACE/g183/d$d"; for f in $(seq 1 2000); do echo "$d-$f" > "$GITHUB_WORKSPACE/g183/d$d/f$f.txt"; done; done; sync
+          echo "::notice::QA183 mk files=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ') git=$(command -v git) runner=$RUNNER_NAME"
+  r1:
+    needs: mk
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          t0=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          n=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ')
+          t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          sum=$(find "$GITHUB_WORKSPACE/g183" -type f -exec cat {} + | wc -c | tr -d ' ')
+          t2=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          n2=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ')
+          t3=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          echo "::notice::QA183 $GITHUB_JOB files=$n find1_ms=$((t1-t0)) cat_bytes=$sum cat_ms=$((t2-t1)) find2_ms=$((t3-t2)) mac=[$(sysctl -n machdep.cpu.brand_string)] git=$(command -v git) runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          t0=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          n=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ')
+          t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          sum=$(find "$GITHUB_WORKSPACE/g183" -type f -exec cat {} + | wc -c | tr -d ' ')
+          t2=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          n2=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ')
+          t3=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          echo "::notice::QA183 $GITHUB_JOB files=$n find1_ms=$((t1-t0)) cat_bytes=$sum cat_ms=$((t2-t1)) find2_ms=$((t3-t2)) mac=[$(sysctl -n machdep.cpu.brand_string)] git=$(command -v git) runner=$RUNNER_NAME"
+  r3:
+    needs: r2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          t0=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          n=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ')
+          t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          sum=$(find "$GITHUB_WORKSPACE/g183" -type f -exec cat {} + | wc -c | tr -d ' ')
+          t2=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          n2=$(find "$GITHUB_WORKSPACE/g183" -type f | wc -l | tr -d ' ')
+          t3=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')
+          echo "::notice::QA183 $GITHUB_JOB files=$n find1_ms=$((t1-t0)) cat_bytes=$sum cat_ms=$((t2-t1)) find2_ms=$((t3-t2)) mac=[$(sysctl -n machdep.cpu.brand_string)] git=$(command -v git) runner=$RUNNER_NAME"
+      - run: rm -rf "$GITHUB_WORKSPACE/g183"; sync
