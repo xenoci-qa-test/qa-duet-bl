@@ -1,0 +1,79 @@
+name: qa198-limit2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA198 settle t=$(date +%s)"
+  w15:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big198*.bin big198*.md5
+          dd if=/dev/urandom of=big198_15.bin bs=1m count=1500 2>/dev/null; sync
+          md5 -q big198_15.bin > big198_15.md5
+          echo "::notice::QA198 w15 size_mb=1500 md5=$(cut -c1-8 big198_15.md5) free_kb=$(df -k . | awk 'NR==2{print $4}') mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r15:
+    needs: w15
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big198_15.bin ] && echo yes || echo no)
+          size=$(stat -f %z big198_15.bin 2>/dev/null)
+          rm -f big198_15.bin big198_15.md5; sync
+          echo "::notice::QA198 r15 have=$have size=${size:-0} mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  w25:
+    needs: r15
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big198*.bin big198*.md5
+          dd if=/dev/urandom of=big198_25.bin bs=1m count=2500 2>/dev/null; sync
+          md5 -q big198_25.bin > big198_25.md5
+          echo "::notice::QA198 w25 size_mb=2500 md5=$(cut -c1-8 big198_25.md5) free_kb=$(df -k . | awk 'NR==2{print $4}') mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r25:
+    needs: w25
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big198_25.bin ] && echo yes || echo no)
+          size=$(stat -f %z big198_25.bin 2>/dev/null)
+          rm -f big198_25.bin big198_25.md5; sync
+          echo "::notice::QA198 r25 have=$have size=${size:-0} mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  w40:
+    needs: r25
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big198*.bin big198*.md5
+          dd if=/dev/urandom of=big198_40.bin bs=1m count=4000 2>/dev/null; sync
+          md5 -q big198_40.bin > big198_40.md5
+          echo "::notice::QA198 w40 size_mb=4000 md5=$(cut -c1-8 big198_40.md5) free_kb=$(df -k . | awk 'NR==2{print $4}') mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r40:
+    needs: w40
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big198_40.bin ] && echo yes || echo no)
+          size=$(stat -f %z big198_40.bin 2>/dev/null)
+          rm -f big198_40.bin big198_40.md5; sync
+          echo "::notice::QA198 r40 have=$have size=${size:-0} mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
