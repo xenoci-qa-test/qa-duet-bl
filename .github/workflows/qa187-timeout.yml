@@ -1,0 +1,33 @@
+name: qa187-timeout
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA187 settle t=$(date +%s)"
+  slow:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - name: write then sleep past the timeout
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/g187"; echo "slow-$(date +%s)" > "$GITHUB_WORKSPACE/g187/mark.txt"; sync
+          echo "::notice::QA187 slow wrote mark t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 150
+          echo "QA187 should not print"
+  after:
+    needs: slow
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA187 after slow_result=${{ needs.slow.result }} mark=[$(cat "$GITHUB_WORKSPACE/g187/mark.txt" 2>/dev/null || echo none)] t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf "$GITHUB_WORKSPACE/g187"; sync
