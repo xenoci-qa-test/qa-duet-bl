@@ -1,0 +1,40 @@
+name: qa190-artifact
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  up:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: make files
+        run: |
+          mkdir -p art/small; head -c 52428800 /dev/urandom > art/big.bin
+          for f in $(seq 1 2000); do echo "s-$f" > art/small/f$f.txt; done
+          md5 -q art/big.bin > art/big.md5
+          echo "::notice::QA190 up made big_md5=$(cut -c1-8 art/big.md5) small=$(ls art/small | wc -l | tr -d ' ') t=$(date +%s) runner=$RUNNER_NAME"
+      - name: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa190
+          path: art
+          retention-days: 1
+      - run: |
+          echo "::notice::QA190 up uploaded t=$(date +%s)"
+          rm -rf art
+  down:
+    needs: up
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: echo "QA190 down start t=$(date +%s)"
+      - name: download
+        uses: actions/download-artifact@v4
+        with:
+          name: qa190
+          path: got
+      - run: |
+          ok=$([ "$(md5 -q got/big.bin)" = "$(cat got/big.md5)" ] && echo yes || echo no)
+          echo "::notice::QA190 down big_ok=$ok small=$(ls got/small | wc -l | tr -d ' ') t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf got
