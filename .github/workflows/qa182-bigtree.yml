@@ -1,0 +1,48 @@
+name: qa182-bigtree
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA182 settle t=$(date +%s)"
+  mk:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          s=$(date +%s)
+          for d in $(seq 1 10); do mkdir -p "$GITHUB_WORKSPACE/g182/d$d"; for f in $(seq 1 2000); do echo "$d-$f" > "$GITHUB_WORKSPACE/g182/d$d/f$f.txt"; done; done; sync
+          n=$(find "$GITHUB_WORKSPACE/g182" -type f | wc -l | tr -d ' ')
+          echo "::notice::QA182 mk files=$n secs=$(( $(date +%s) - s )) runner=$RUNNER_NAME"
+  keep:
+    needs: mk
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: count before checkout
+        run: echo "QA182 keep before=$(find "$GITHUB_WORKSPACE/g182" -type f 2>/dev/null | wc -l | tr -d ' ')"
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: count after checkout clean false
+        run: |
+          echo "::notice::QA182 keep after_checkout_clean_false=$(find "$GITHUB_WORKSPACE/g182" -type f 2>/dev/null | wc -l | tr -d ' ') runner=$RUNNER_NAME"
+  wipe:
+    needs: keep
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: count before checkout
+        run: echo "QA182 wipe before=$(find "$GITHUB_WORKSPACE/g182" -type f 2>/dev/null | wc -l | tr -d ' ')"
+      - uses: actions/checkout@v4
+      - name: count after default checkout
+        run: |
+          echo "::notice::QA182 wipe after_default_checkout=$(find "$GITHUB_WORKSPACE/g182" -type f 2>/dev/null | wc -l | tr -d ' ') runner=$RUNNER_NAME"
+          rm -rf "$GITHUB_WORKSPACE/g182" "$GITHUB_WORKSPACE/g181" "$GITHUB_WORKSPACE/g180"; sync
