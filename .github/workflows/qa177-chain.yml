@@ -1,0 +1,41 @@
+name: qa177-chain
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA177 settle t=$(date +%s)"
+  c1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "::notice::QA177 c1 noop t=$(date +%s) runner=$RUNNER_NAME"
+  c2:
+    needs: c1
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "::notice::QA177 c2 noop t=$(date +%s) runner=$RUNNER_NAME"
+  c3:
+    needs: c2
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          mkdir -p "$GITHUB_WORKSPACE/g177"; head -c 52428800 /dev/urandom > "$GITHUB_WORKSPACE/g177/blob.bin"; sync
+          echo "::notice::QA177 c3 wrote 50MB t=$(date +%s) runner=$RUNNER_NAME"
+  c4:
+    needs: c3
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          s=$(ls -l "$GITHUB_WORKSPACE/g177/blob.bin" 2>/dev/null | awk '{print $5}'); rm -rf "$GITHUB_WORKSPACE/g177"; sync
+          echo "::notice::QA177 c4 saw_blob_bytes=${s:-none} deleted t=$(date +%s) runner=$RUNNER_NAME"
+  c5:
+    needs: c4
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "::notice::QA177 c5 noop t=$(date +%s) runner=$RUNNER_NAME"
