@@ -1,0 +1,40 @@
+name: qa178-hang
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA178 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - name: mkdir
+        run: |
+          echo "t0=$(date +%s)"; mkdir -p "$GITHUB_WORKSPACE/g178"; echo "t1=$(date +%s)"
+      - name: write 50MB
+        run: |
+          echo "start=$(date +%s)"
+          dd if=/dev/urandom of="$GITHUB_WORKSPACE/g178/blob.bin" bs=1m count=50 2>&1
+          echo "end=$(date +%s) bytes=$(ls -l "$GITHUB_WORKSPACE/g178/blob.bin" | awk '{print $5}')"
+      - name: sync
+        run: |
+          echo "start=$(date +%s)"; sync; echo "end=$(date +%s)"
+      - name: report
+        run: echo "::notice::QA178 w done t=$(date +%s) runner=$RUNNER_NAME"
+  r:
+    needs: w
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          s=$(ls -l "$GITHUB_WORKSPACE/g178/blob.bin" 2>/dev/null | awk '{print $5}'); rm -rf "$GITHUB_WORKSPACE/g178" "$GITHUB_WORKSPACE/g177"; sync
+          echo "::notice::QA178 r saw_blob_bytes=${s:-none} w_result=${{ needs.w.result }} deleted t=$(date +%s) runner=$RUNNER_NAME"
