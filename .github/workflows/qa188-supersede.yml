@@ -1,0 +1,19 @@
+name: qa188-supersede
+on: workflow_dispatch
+concurrency:
+  group: qa188
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  work:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          prev=$(cat "$GITHUB_WORKSPACE/g188/marks.txt" 2>/dev/null | tr '\n' ',')
+          mkdir -p "$GITHUB_WORKSPACE/g188"; echo "run$GITHUB_RUN_NUMBER-$(date +%s)" >> "$GITHUB_WORKSPACE/g188/marks.txt"; sync
+          echo "::notice::QA188 work run=$GITHUB_RUN_NUMBER prev=[${prev}] start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 90
+          echo "::notice::QA188 work run=$GITHUB_RUN_NUMBER done t=$(date +%s)"
