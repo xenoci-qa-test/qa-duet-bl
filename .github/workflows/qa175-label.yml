@@ -1,0 +1,33 @@
+name: qa175-label
+on: workflow_dispatch
+permissions:
+  actions: write
+  contents: read
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  ok:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: echo "::notice::QA175 ok label=xenobox-macos-latest runner=$RUNNER_NAME mac=[$(sysctl -n machdep.cpu.brand_string)]"
+  listlbl:
+    runs-on: [self-hosted, xenobox-macos-latest]
+    steps:
+      - run: echo "::notice::QA175 listlbl label=[self-hosted, xenobox-macos-latest] runner=$RUNNER_NAME"
+  typo:
+    runs-on: xenobox-macos-lates
+    steps:
+      - run: echo "::notice::QA175 typo label=xenobox-macos-lates runner=$RUNNER_NAME"
+  ver:
+    runs-on: xenobox-macos-15
+    steps:
+      - run: echo "::notice::QA175 ver label=xenobox-macos-15 runner=$RUNNER_NAME"
+  guard:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 180
+          echo "QA175 guard cancelling run $GITHUB_RUN_ID so queued jobs do not wait 24h"
+          curl -sS -X POST -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/cancel" -o /dev/null -w "cancel_http=%{http_code}\n"
