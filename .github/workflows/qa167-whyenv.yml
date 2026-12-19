@@ -1,0 +1,41 @@
+name: qa167-whyenv
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA167 settle t=$(date +%s)"
+  sim:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA167 booting simulator"
+          xcrun simctl boot "iPhone 99 QA167"; r=$?
+          echo "::notice::QA167 sim expect=fail rc=$r expected=[simulator device name not found] runner=$RUNNER_NAME"
+          exit $r
+  net:
+    needs: sim
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA167 downloading release manifest"
+          curl -fsS -o /tmp/m.json -w "http=%{http_code}\n" https://httpbin.org/status/503; r=$?
+          echo "::notice::QA167 net expect=fail rc=$r expected=[HTTP 503 from external service] runner=$RUNNER_NAME"
+          exit $r
+  hang:
+    needs: net
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - run: |
+          echo "::notice::QA167 hang start t=$(date +%s) expected=[job timeout after 1 minute] runner=$RUNNER_NAME"
+          sleep 150
+          echo "QA167 hang should not reach here"
