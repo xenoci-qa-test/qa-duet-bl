@@ -1,0 +1,39 @@
+name: qa191-netspeed
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  up:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          mkdir -p /tmp/art191; head -c 104857600 /dev/urandom > /tmp/art191/big.bin
+          md5 -q /tmp/art191/big.bin > /tmp/art191/big.md5
+          echo "::notice::QA191 up made 100MB t=$(date +%s) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa191
+          path: /tmp/art191
+          retention-days: 1
+          compression-level: 0
+  down:
+    needs: up
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: echo "QA191 down$n start t=$(date +%s)"
+        env:
+          n: ${{ matrix.n }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa191
+          path: /tmp/got191
+      - run: |
+          ok=$([ "$(md5 -q /tmp/got191/big.bin)" = "$(cat /tmp/got191/big.md5)" ] && echo yes || echo no)
+          echo "::notice::QA191 down${{ matrix.n }} ok=$ok mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf /tmp/got191
