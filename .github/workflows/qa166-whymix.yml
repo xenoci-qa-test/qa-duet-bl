@@ -1,0 +1,63 @@
+name: qa166-whymix
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA166 settle t=$(date +%s)"
+  stest:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w=/tmp/g166s; rm -rf $w; mkdir -p $w/Sources/Gen $w/Tests/GenTests; cd $w
+          printf '// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > Package.swift
+          printf 'public func plus(_ x: Int, _ y: Int) -> Int { x + y }\n' > Sources/Gen/P.swift
+          printf 'import Testing\n@testable import Gen\n\n@Test func addsWrong() {\n    #expect(plus(1, 1) == 3)\n}\n' > Tests/GenTests/GenTests.swift
+          xcodebuild test -scheme Gen -destination 'platform=macOS' > /tmp/s.log 2>&1; r=$?
+          grep -m3 -E "error|failed|Expectation" /tmp/s.log
+          echo "::notice::QA166 stest expect=fail rc=$r expected=[Swift Testing addsWrong Tests/GenTests/GenTests.swift:5] runner=$RUNNER_NAME"
+          exit $r
+  xmulti:
+    needs: stest
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w=/tmp/g166m; rm -rf $w; mkdir -p $w/Sources/Gen $w/Tests/GenTests; cd $w
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Gen", products: [.library(name: "Gen", targets: ["Gen"])], targets: [.target(name: "Gen"), .testTarget(name: "GenTests", dependencies: ["Gen"])])\n' > Package.swift
+          printf 'public func plus(_ x: Int, _ y: Int) -> Int { x + y }\n' > Sources/Gen/P.swift
+          printf 'import XCTest\n@testable import Gen\nfinal class ATests: XCTestCase {\n    func testA() { XCTAssertEqual(plus(1, 1), 4, "QA166 A") }\n}\n' > Tests/GenTests/ATests.swift
+          printf 'import XCTest\n@testable import Gen\nfinal class BTests: XCTestCase {\n    func testOk() { XCTAssertEqual(plus(2, 2), 4) }\n    func testB() { XCTAssertTrue(plus(0, 0) == 1, "QA166 B") }\n}\n' > Tests/GenTests/BTests.swift
+          xcodebuild test -scheme Gen -destination 'platform=macOS' > /tmp/m.log 2>&1; r=$?
+          grep -m4 -E "error:|Executed" /tmp/m.log
+          echo "::notice::QA166 xmulti expect=fail rc=$r expected=[ATests.testA ATests.swift:4, BTests.testB BTests.swift:5] runner=$RUNNER_NAME"
+          exit $r
+  plain:
+    needs: xmulti
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          echo "QA166 checking release notes"
+          echo "QA166 error: release notes file docs/RELEASE.md is missing" >&2
+          echo "::notice::QA166 plain expect=fail rc=3 expected=[user script exit 3, release notes missing] runner=$RUNNER_NAME"
+          exit 3
+  runcrash:
+    needs: plain
+    if: ${{ !cancelled() }}
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          w=/tmp/g166r; rm -rf $w; mkdir -p $w/Sources/Tool; cd $w
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Tool", targets: [.executableTarget(name: "Tool")])\n' > Package.swift
+          printf 'func load() -> [Int] { [] }\nlet items = load()\nprint("QA166 first item")\nprint(items[0])\n' > Sources/Tool/main.swift
+          swift run Tool > /tmp/r.log 2>&1; r=$?
+          grep -m3 -E "Fatal|Index out of range|error" /tmp/r.log
+          echo "::notice::QA166 runcrash expect=fail rc=$r expected=[Sources/Tool/main.swift:4 Index out of range] runner=$RUNNER_NAME"
+          exit $r
