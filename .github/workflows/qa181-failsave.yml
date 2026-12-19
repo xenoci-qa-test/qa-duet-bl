@@ -1,0 +1,46 @@
+name: qa181-failsave
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA181 settle t=$(date +%s)"
+  f:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: write then fail
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/g181"; echo "f-$(date +%s)" > "$GITHUB_WORKSPACE/g181/mark.txt"; sync
+          echo "::notice::QA181 f wrote mark t=$(date +%s) runner=$RUNNER_NAME"
+          echo "QA181 intentional failure after write"; exit 7
+  g:
+    needs: f
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: read mark and look for background simulators
+        run: |
+          m=$(cat "$GITHUB_WORKSPACE/g181/mark.txt" 2>/dev/null || echo none)
+          booted=$(xcrun simctl list devices booted 2>/dev/null | grep -c Booted)
+          sim_procs=$(pgrep -fl 'launchd_sim|assistantd' 2>/dev/null | wc -l | tr -d ' ')
+          reports=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | wc -l | tr -d ' ')
+          echo "::notice::QA181 g f_result=${{ needs.f.result }} mark=[$m] booted_sims=$booted sim_procs=$sim_procs diag_reports=$reports t=$(date +%s) runner=$RUNNER_NAME"
+          echo "g-$(date +%s)" >> "$GITHUB_WORKSPACE/g181/mark.txt"; sync
+  h:
+    needs: g
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA181 h marks=[$(cat "$GITHUB_WORKSPACE/g181/mark.txt" 2>/dev/null | tr '\n' ',')] t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf "$GITHUB_WORKSPACE/g181" "$GITHUB_WORKSPACE/g180"; sync
