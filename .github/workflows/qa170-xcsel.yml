@@ -1,0 +1,21 @@
+name: qa170-xcsel
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  sel:
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ['26.0', '26.4', '26.6', '27.1', '27.2']
+    runs-on: xenobox-macos-latest
+    steps:
+      - run: |
+          want="${{ matrix.xcode }}"
+          have=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sed 's#.*/Xcode_##; s#\.app##' | tr '\n' ',')
+          sudo xcode-select -s "/Applications/Xcode_${want}.app" > /tmp/sel.log 2>&1; rs=$?
+          v1=$(xcodebuild -version 2>/dev/null | head -1)
+          v2=$(DEVELOPER_DIR="/Applications/Xcode_${want}.app/Contents/Developer" xcodebuild -version 2>/dev/null | head -1)
+          sw=$(xcrun swift --version 2>/dev/null | head -1 | sed 's/.*Swift version \([0-9.]*\).*/\1/')
+          echo "::notice::QA170 sel want=$want xcode_select_rc=$rs sel_msg=[$(head -1 /tmp/sel.log)] after_select=[$v1] developer_dir=[$v2] swift=$sw installed=[$have] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
