@@ -1,0 +1,26 @@
+name: qa204-crossrun
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  first:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          spm=$(du -skL "$HOME/Library/Caches/org.swift.swiftpm" 2>/dev/null | cut -f1)
+          echo "::notice::QA204 first big=$([ -d big/.git ] && echo present || echo absent) mark203_2=$(cat mark203_2.txt 2>/dev/null || echo none) counter199=$(cat counter199.txt 2>/dev/null || echo none) ws_entries=$(ls -A | wc -l | tr -d ' ') spm_kb=${spm:-0} mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          echo "r204-$(date -u +%H%M%S)" > mark204.txt; sync
+          sleep 45
+  second:
+    needs: first
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          spm=$(du -skL "$HOME/Library/Caches/org.swift.swiftpm" 2>/dev/null | cut -f1)
+          echo "::notice::QA204 second big=$([ -d big/.git ] && echo present || echo absent) mark203_2=$(cat mark203_2.txt 2>/dev/null || echo none) mark204=$(cat mark204.txt 2>/dev/null || echo none) counter199=$(cat counter199.txt 2>/dev/null || echo none) ws_entries=$(ls -A | wc -l | tr -d ' ') spm_kb=${spm:-0} mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
