@@ -1,0 +1,44 @@
+name: qa232-orphan2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA232 settle t=$(date +%s)"
+  d:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE/.."
+          echo "qa232-d1" > d1_232.txt
+          echo "qa232-d2" > d2_232.txt; sync
+          nohup tail -f d2_232.txt > /dev/null 2>&1 &
+          echo "::notice::QA232 d held=d2 runner=$RUNNER_NAME"
+  e:
+    needs: d
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa232-e" > "$GITHUB_WORKSPACE/../e232.txt"; sync
+          cd /tmp
+          nohup sleep 600 > /dev/null 2>&1 &
+          echo "::notice::QA232 e bg=sleep cwd=/tmp runner=$RUNNER_NAME"
+  r:
+    needs: e
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          P="$GITHUB_WORKSPACE/.."
+          echo "::notice::QA232 r d1=$(cat "$P/d1_232.txt" 2>/dev/null || echo none) d2=$(cat "$P/d2_232.txt" 2>/dev/null || echo none) e=$(cat "$P/e232.txt" 2>/dev/null || echo none) b231=$(cat "$P/b231.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
