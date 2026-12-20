@@ -1,0 +1,117 @@
+name: qa233-simleft
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA233 settle t=$(date +%s)"
+  keep:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          echo "::notice::QA233 keep dd_before_kb=$(du -skL "$DD" 2>/dev/null | cut -f1)"
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          P=/tmp/t233; rm -rf "$P"; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Calc",
+            platforms: [.iOS(.v17)],
+            targets: [
+              .target(name: "Calc"),
+              .testTarget(name: "CalcTests", dependencies: ["Calc"])
+            ]
+          )
+          SWIFT
+          printf 'public func sum(_ a: Int, _ b: Int) -> Int { a + b }\n' > Sources/Calc/Calc.swift
+          cat > Tests/CalcTests/CalcTests.swift <<'SWIFT'
+          import XCTest
+          import Calc
+          final class CalcTests: XCTestCase {
+            func testSumOK() { XCTAssertEqual(Calc.sum(2, 2), 4) }
+          }
+          SWIFT
+          echo "::notice::QA233 keep runtimes=$(xcrun simctl list runtimes 2>/dev/null | grep -c iOS) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          xcrun simctl list runtimes 2>/dev/null | grep iOS | head -5
+          UDID=$(xcrun simctl list devices available 2>/dev/null | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          NAME=$(xcrun simctl list devices available 2>/dev/null | grep -m1 'iPhone' | sed 's/ (.*//' | xargs)
+          echo "::notice::QA233 device=[$NAME] udid=$UDID"
+          [ -n "$UDID" ] || { echo "QA233 iPhone 시뮬레이터가 없어요"; exit 4; }
+          a=$(ms); xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1; b=$(ms)
+          echo "::notice::QA233 boot_ms=$((b-a))"
+          S=Calc; xcodebuild -list 2>/dev/null | grep -q 'Calc-Package' && S=Calc-Package
+          c=$(ms)
+          xcodebuild -scheme "$S" -destination "id=$UDID" test 2>&1 | tail -25
+          rc=${PIPESTATUS[0]}; d=$(ms)
+          echo "::notice::QA233 test_rc=$rc test_ms=$((d-c)) scheme=$S"
+          echo "qa233-keep" > "$GITHUB_WORKSPACE/../keep233.txt"; sync
+          echo "::notice::QA233 keep dd_after_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) booted=$(xcrun simctl list devices 2>/dev/null | grep -c Booted)"
+          exit $rc
+  shut:
+    needs: keep
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          echo "::notice::QA233 shut dd_before_kb=$(du -skL "$DD" 2>/dev/null | cut -f1)"
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          P=/tmp/t233; rm -rf "$P"; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Calc",
+            platforms: [.iOS(.v17)],
+            targets: [
+              .target(name: "Calc"),
+              .testTarget(name: "CalcTests", dependencies: ["Calc"])
+            ]
+          )
+          SWIFT
+          printf 'public func sum(_ a: Int, _ b: Int) -> Int { a + b }\n' > Sources/Calc/Calc.swift
+          cat > Tests/CalcTests/CalcTests.swift <<'SWIFT'
+          import XCTest
+          import Calc
+          final class CalcTests: XCTestCase {
+            func testSumOK() { XCTAssertEqual(Calc.sum(2, 2), 4) }
+          }
+          SWIFT
+          echo "::notice::QA233 shut runtimes=$(xcrun simctl list runtimes 2>/dev/null | grep -c iOS) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          xcrun simctl list runtimes 2>/dev/null | grep iOS | head -5
+          UDID=$(xcrun simctl list devices available 2>/dev/null | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          NAME=$(xcrun simctl list devices available 2>/dev/null | grep -m1 'iPhone' | sed 's/ (.*//' | xargs)
+          echo "::notice::QA233 device=[$NAME] udid=$UDID"
+          [ -n "$UDID" ] || { echo "QA233 iPhone 시뮬레이터가 없어요"; exit 4; }
+          a=$(ms); xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1; b=$(ms)
+          echo "::notice::QA233 boot_ms=$((b-a))"
+          S=Calc; xcodebuild -list 2>/dev/null | grep -q 'Calc-Package' && S=Calc-Package
+          c=$(ms)
+          xcodebuild -scheme "$S" -destination "id=$UDID" test 2>&1 | tail -25
+          rc=${PIPESTATUS[0]}; d=$(ms)
+          echo "::notice::QA233 test_rc=$rc test_ms=$((d-c)) scheme=$S"
+          echo "qa233-shut" > "$GITHUB_WORKSPACE/../shut233.txt"; sync
+          xcrun simctl shutdown all
+          echo "::notice::QA233 shut dd_after_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) booted=$(xcrun simctl list devices 2>/dev/null | grep -c Booted)"
+          exit $rc
+  r:
+    needs: shut
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          P="$GITHUB_WORKSPACE/.."; DD="$HOME/Library/Developer/Xcode/DerivedData"
+          echo "::notice::QA233 r keep=$(cat "$P/keep233.txt" 2>/dev/null || echo none) shut=$(cat "$P/shut233.txt" 2>/dev/null || echo none) e232=$(cat "$P/e232.txt" 2>/dev/null || echo none) dd_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) runner=$RUNNER_NAME"
