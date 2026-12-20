@@ -1,0 +1,47 @@
+name: qa230-orphan
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA230 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa230-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark230.txt"; sync
+          echo "::notice::QA230 w mark=$(cat "$GITHUB_WORKSPACE/../mark230.txt") runner=$RUNNER_NAME"
+  hold:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE/.."
+          echo "qa230-hold" > hold230.txt
+          nohup tail -f hold230.txt > /dev/null 2>&1 &
+          echo "::notice::QA230 hold pid=$! cwd=held runner=$RUNNER_NAME"
+  r1:
+    needs: hold
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA230 r1 mark=$(cat "$GITHUB_WORKSPACE/../mark230.txt" 2>/dev/null || echo none) hold=$(cat "$GITHUB_WORKSPACE/../hold230.txt" 2>/dev/null || echo none) mark229=$(cat "$GITHUB_WORKSPACE/../mark229.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA230 r2 mark=$(cat "$GITHUB_WORKSPACE/../mark230.txt" 2>/dev/null || echo none) mark229=$(cat "$GITHUB_WORKSPACE/../mark229.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
