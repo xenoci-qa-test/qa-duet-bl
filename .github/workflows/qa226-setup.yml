@@ -1,0 +1,39 @@
+name: qa226-setup
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  node:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' > /tmp/t226n
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t226n)
+          echo "::notice::QA226 node setup_ms=$((t1-t0)) ver=$(node --version) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  python:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' > /tmp/t226p
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t226p)
+          echo "::notice::QA226 python setup_ms=$((t1-t0)) ver=$(python --version 2>&1) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  ruby:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' > /tmp/t226r
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: |
+          t1=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t226r)
+          echo "::notice::QA226 ruby setup_ms=$((t1-t0)) ver=$(ruby --version) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
