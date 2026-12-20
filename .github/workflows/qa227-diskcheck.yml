@@ -1,0 +1,29 @@
+name: qa227-diskcheck
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  look:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          echo "::notice::QA227 look p222=$([ -d "$GITHUB_WORKSPACE/../p222" ] && echo present || echo absent) qa223=$([ -d "$DD/qa223" ] && echo present || echo absent) qa224=$([ -d "$DD/qa224" ] && echo present || echo absent) dd_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) spm_kb=$(du -skL "$HOME/Library/Caches/org.swift.swiftpm" 2>/dev/null | cut -f1) runner=$RUNNER_NAME"
+          sleep 60
+  w:
+    needs: look
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa227-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark227.txt"; sync
+          echo "::notice::QA227 w mark=$(cat "$GITHUB_WORKSPACE/../mark227.txt") p222=$([ -d "$GITHUB_WORKSPACE/../p222" ] && echo present || echo absent) runner=$RUNNER_NAME"
+  r:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA227 r mark=$(cat "$GITHUB_WORKSPACE/../mark227.txt" 2>/dev/null || echo none) p222=$([ -d "$GITHUB_WORKSPACE/../p222" ] && echo present || echo absent) runner=$RUNNER_NAME"
