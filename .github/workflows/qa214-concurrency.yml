@@ -1,0 +1,51 @@
+name: qa214-concurrency
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  q1:
+    concurrency:
+      group: qa214-queue
+      cancel-in-progress: false
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::notice::QA214 q1 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 45
+          echo "::notice::QA214 q1 end t=$(date +%s)"
+  q2:
+    concurrency:
+      group: qa214-queue
+      cancel-in-progress: false
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::notice::QA214 q2 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 5
+          echo "::notice::QA214 q2 end t=$(date +%s)"
+  c1:
+    concurrency:
+      group: qa214-cancel
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::notice::QA214 c1 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 150
+          echo "::notice::QA214 c1 end t=$(date +%s)"
+  c2:
+    needs: q2
+    concurrency:
+      group: qa214-cancel
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::notice::QA214 c2 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 5
+          echo "::notice::QA214 c2 end t=$(date +%s)"
