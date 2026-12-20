@@ -1,0 +1,47 @@
+name: qa202-parcheckout
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA202 settle t=$(date +%s)"
+  p:
+    needs: settle
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          echo "$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')" > /tmp/t202
+          ls -d "$GITHUB_WORKSPACE/big/.git" >/dev/null 2>&1 && echo present > /tmp/b202 || echo absent > /tmp/b202
+      - uses: actions/checkout@v4
+        with:
+          repository: realm/realm-swift
+          path: big
+          fetch-depth: 0
+          clean: false
+      - run: |
+          now=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t202)
+          echo "p${{ matrix.n }}-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/mark202_${{ matrix.n }}.txt"; sync
+          cd "$GITHUB_WORKSPACE/big"
+          echo "::notice::QA202 p${{ matrix.n }} before=$(cat /tmp/b202) checkout_ms=$((now-t0)) head=$(git rev-parse --short HEAD) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  v:
+    needs: p
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          m1=$(cat mark202_1.txt 2>/dev/null || echo none); m2=$(cat mark202_2.txt 2>/dev/null || echo none)
+          big=$([ -d big/.git ] && echo present || echo absent)
+          echo "::notice::QA202 v mark1=$m1 mark2=$m2 big=$big mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
