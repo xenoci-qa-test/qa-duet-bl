@@ -1,0 +1,33 @@
+name: qa241-diskmiss
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA241 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa241-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark241.txt"; sync
+          echo "::notice::QA241 w mark=$(cat "$GITHUB_WORKSPACE/../mark241.txt") runner=$RUNNER_NAME"
+  r:
+    needs: w
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          P="$GITHUB_WORKSPACE/.."
+          echo "::notice::QA241 r${{ matrix.n }} mark=$(cat "$P/mark241.txt" 2>/dev/null || echo none) mark230=$(cat "$P/mark230.txt" 2>/dev/null || echo none) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
