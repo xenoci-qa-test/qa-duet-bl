@@ -1,0 +1,101 @@
+name: qa217-earlycancel
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s1:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 s1 start t=$(date +%s)"
+          sleep 0
+  s2:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 s2 start t=$(date +%s)"
+          sleep 3
+  s3:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 s3 start t=$(date +%s)"
+          sleep 6
+  a1:
+    concurrency:
+      group: qa217-g1
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 a1 start t=$(date +%s) runner=$RUNNER_NAME"
+          trap 'echo "::notice::QA217 a1 got-signal t=$(date +%s)"' TERM INT
+          for i in $(seq 1 40); do sleep 5; echo "QA217 a1 tick $i t=$(date +%s)"; done
+  b1:
+    needs: s1
+    concurrency:
+      group: qa217-g1
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 b1 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 5
+  a2:
+    concurrency:
+      group: qa217-g2
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 a2 start t=$(date +%s) runner=$RUNNER_NAME"
+          trap 'echo "::notice::QA217 a2 got-signal t=$(date +%s)"' TERM INT
+          for i in $(seq 1 40); do sleep 5; echo "QA217 a2 tick $i t=$(date +%s)"; done
+  b2:
+    needs: s2
+    concurrency:
+      group: qa217-g2
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 b2 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 5
+  a3:
+    concurrency:
+      group: qa217-g3
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 a3 start t=$(date +%s) runner=$RUNNER_NAME"
+          trap 'echo "::notice::QA217 a3 got-signal t=$(date +%s)"' TERM INT
+          for i in $(seq 1 40); do sleep 5; echo "QA217 a3 tick $i t=$(date +%s)"; done
+  b3:
+    needs: s3
+    concurrency:
+      group: qa217-g3
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 b3 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 5
+  after:
+    needs: [a1, a2, a3, b1, b2, b3]
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA217 after a1=${{ needs.a1.result }} a2=${{ needs.a2.result }} a3=${{ needs.a3.result }} b1=${{ needs.b1.result }} b2=${{ needs.b2.result }} b3=${{ needs.b3.result }} t=$(date +%s)"
