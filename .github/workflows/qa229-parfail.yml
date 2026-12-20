@@ -1,0 +1,61 @@
+name: qa229-parfail
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA229 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa229-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark229.txt"; sync
+          echo "::notice::QA229 w mark=$(cat "$GITHUB_WORKSPACE/../mark229.txt") runner=$RUNNER_NAME"
+  fc:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    container: node:20
+    steps:
+      - run: echo "::notice::QA229 fc inside"
+  fs:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    services:
+      redis:
+        image: redis:7
+    steps:
+      - run: echo "::notice::QA229 fs inside"
+  fd:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa229-fd" > "$GITHUB_WORKSPACE/../fd229.txt"; sync
+          docker run --rm hello-world
+  r1:
+    needs: [fc, fs, fd]
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA229 r1 mark=$(cat "$GITHUB_WORKSPACE/../mark229.txt" 2>/dev/null || echo none) fd=$(cat "$GITHUB_WORKSPACE/../fd229.txt" 2>/dev/null || echo none) mark228=$(cat "$GITHUB_WORKSPACE/../mark228.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA229 r2 mark=$(cat "$GITHUB_WORKSPACE/../mark229.txt" 2>/dev/null || echo none) mark228=$(cat "$GITHUB_WORKSPACE/../mark228.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
