@@ -1,0 +1,22 @@
+name: qa237-sxlie
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.1'
+      - run: |
+          A=/Applications/Xcode_27.1.app
+          echo "::notice::QA237 s${{ matrix.n }} mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          echo "::notice::QA237 s${{ matrix.n }} select=$(xcode-select -p) build=[$(xcodebuild -version 2>/dev/null | tr '\n' ' ')]"
+          echo "::notice::QA237 s${{ matrix.n }} plist=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$A/Contents/Info.plist" 2>/dev/null) sdk=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null) swift=[$(swift --version 2>/dev/null | head -1)]"
