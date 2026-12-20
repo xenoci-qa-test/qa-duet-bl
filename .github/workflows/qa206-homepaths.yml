@@ -1,0 +1,45 @@
+name: qa206-homepaths
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA206 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          tag="w206-$(date -u +%H%M%S)"
+          out=""
+          for d in "Library/Developer/Xcode/DerivedData" "Library/Caches/org.swift.swiftpm" "Library/Caches/CocoaPods" "Library/Caches/Homebrew" "Library/Caches/com.apple.dt.Xcode" ".cocoapods" ".npm" ".cache" ".gradle" ".gem"; do
+            p="$HOME/$d"
+            kind=$([ -L "$p" ] && echo link || ([ -d "$p" ] && echo dir || echo none))
+            mkdir -p "$p" 2>/dev/null && echo "$tag" > "$p/qa206.txt" 2>/dev/null && w=ok || w=fail
+            out="$out $(basename "$d")=$kind/$w"
+          done
+          sync
+          echo "::notice::QA206 w tag=$tag$out mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  r:
+    needs: w
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          out=""
+          for d in "Library/Developer/Xcode/DerivedData" "Library/Caches/org.swift.swiftpm" "Library/Caches/CocoaPods" "Library/Caches/Homebrew" "Library/Caches/com.apple.dt.Xcode" ".cocoapods" ".npm" ".cache" ".gradle" ".gem"; do
+            p="$HOME/$d"
+            kind=$([ -L "$p" ] && echo link || ([ -d "$p" ] && echo dir || echo none))
+            got=$(cat "$p/qa206.txt" 2>/dev/null || echo none)
+            out="$out $(basename "$d")=$kind/$got"
+          done
+          echo "::notice::QA206 r$out mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          for d in "Library/Developer/Xcode/DerivedData" "Library/Caches/org.swift.swiftpm" "Library/Caches/CocoaPods" "Library/Caches/Homebrew" "Library/Caches/com.apple.dt.Xcode" ".cocoapods" ".npm" ".cache" ".gradle" ".gem"; do rm -f "$HOME/$d/qa206.txt"; done
