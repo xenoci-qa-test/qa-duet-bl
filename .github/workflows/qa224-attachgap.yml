@@ -1,0 +1,51 @@
+name: qa224-attachgap
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA224 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$HOME/Library/Developer/Xcode/DerivedData/qa224"; mkdir -p "$D"
+          dd if=/dev/urandom of="$D/blob.bin" bs=1m count=300 2>/dev/null; sync
+          echo "::notice::QA224 w wrote_kb=$(du -skL "$D" | cut -f1) end_t=$(date +%s) runner=$RUNNER_NAME"
+  c1:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: echo "::notice::QA224 c1 start_t=$(date +%s) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  pause:
+    needs: c1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA224 pause start_t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 180
+  c2:
+    needs: pause
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: echo "::notice::QA224 c2 start_t=$(date +%s) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  c3:
+    needs: c2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          D="$HOME/Library/Developer/Xcode/DerivedData/qa224"
+          echo "::notice::QA224 c3 seen_kb=$(du -skL "$D" 2>/dev/null | cut -f1) start_t=$(date +%s) runner=$RUNNER_NAME"
+          rm -rf "$D"; sync
