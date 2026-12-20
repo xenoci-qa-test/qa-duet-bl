@@ -1,0 +1,27 @@
+name: qa236-xcodereal
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  v:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          echo "::notice::QA236 v${{ matrix.n }} mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          for want in 26.0 26.3 26.4 26.5 26.6 27.0 27.1 27.2; do
+            app="/Applications/Xcode_${want}.app"
+            if [ -e "$app" ]; then
+              kind=$(stat -f %HT "$app")
+              target=$(readlink "$app" 2>/dev/null || echo -)
+              ver=$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version 2>/dev/null | head -1)
+              echo "::notice::QA236 v${{ matrix.n }} want=$want kind=[$kind] target=[$target] got=[$ver]"
+            else
+              echo "::notice::QA236 v${{ matrix.n }} want=$want app=none"
+            fi
+          done
