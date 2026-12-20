@@ -1,0 +1,53 @@
+name: qa240-failcache
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA240 settle t=$(date +%s)"
+  tf:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          P=/tmp/f240; rm -rf "$P"; mkdir -p "$P/Sources/Fail240" "$P/Tests/Fail240Tests"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Fail240",
+            platforms: [.macOS(.v14)],
+            targets: [
+              .target(name: "Fail240"),
+              .testTarget(name: "Fail240Tests", dependencies: ["Fail240"])
+            ]
+          )
+          SWIFT
+          printf 'public func two() -> Int { 2 }\n' > Sources/Fail240/F.swift
+          cat > Tests/Fail240Tests/T.swift <<'SWIFT'
+          import XCTest
+          import Fail240
+          final class T: XCTestCase { func testTwo() { XCTAssertEqual(two(), 3) } }
+          SWIFT
+          S=Fail240; xcodebuild -list 2>/dev/null | grep -q 'Fail240-Package' && S=Fail240-Package
+          xcodebuild -scheme "$S" -destination 'platform=macOS' test 2>&1 | tail -8
+          rc=${PIPESTATUS[0]}
+          echo "::notice::QA240 tf rc=$rc dd_fail240=$(ls -d "$DD"/Fail240-* 2>/dev/null | wc -l | xargs) dd_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) runner=$RUNNER_NAME"
+          exit $rc
+  r:
+    needs: tf
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"
+          echo "::notice::QA240 r dd_fail240=$(ls -d "$DD"/Fail240-* 2>/dev/null | wc -l | xargs) dd_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) runner=$RUNNER_NAME"
