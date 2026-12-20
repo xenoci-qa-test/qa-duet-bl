@@ -1,0 +1,39 @@
+name: qa209-depfail
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  gem:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D=/tmp/g209; rm -rf "$D"; mkdir -p "$D"; cd "$D"
+          printf 'source "https://rubygems.org"\ngem "xenobox-qa-no-such-gem-209", "1.0.0"\n' > Gemfile
+          bundle install
+  npm:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D=/tmp/n209; rm -rf "$D"; mkdir -p "$D"; cd "$D"
+          echo '{"name":"qa209","version":"1.0.0","private":true}' > package.json
+          npm install xenobox-qa-no-such-package-209@1.0.0 --no-audit --no-fund
+  spm:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          P=/tmp/p209; rm -rf "$P"; mkdir -p "$P/Sources/App"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "App",
+            dependencies: [.package(url: "https://github.com/xenoci-qa-test/no-such-repo-209.git", from: "1.0.0")],
+            targets: [.executableTarget(name: "App")]
+          )
+          SWIFT
+          echo 'print("ok")' > Sources/App/main.swift
+          swift package resolve
