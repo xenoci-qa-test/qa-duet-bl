@@ -1,0 +1,43 @@
+name: qa212-xcbtimeout
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  xcodebuild:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          P=/tmp/t212x; rm -rf "$P"; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Calc",
+            targets: [
+              .target(name: "Calc"),
+              .testTarget(name: "CalcTests", dependencies: ["Calc"])
+            ]
+          )
+          SWIFT
+          printf 'public func sum(_ a: Int, _ b: Int) -> Int { a + b }\n' > Sources/Calc/Calc.swift
+          cat > Tests/CalcTests/CalcTests.swift <<'SWIFT'
+          import XCTest
+          import Calc
+          final class CalcTests: XCTestCase {
+            func testSumOK() { XCTAssertEqual(Calc.sum(2, 2), 4) }
+            func testSumWrong() { XCTAssertEqual(Calc.sum(2, 2), 5, "QA212 일부러 틀린 기대값") }
+          }
+          SWIFT
+          S=Calc; xcodebuild -list 2>/dev/null | grep -q 'Calc-Package' && S=Calc-Package; echo "::notice::QA212 scheme=$S"
+          xcodebuild -scheme "$S" -destination 'platform=macOS' -resultBundlePath /tmp/t212x/R.xcresult test 2>&1 | tail -40
+          exit ${PIPESTATUS[0]}
+  timeout:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 1
+    steps:
+      - run: |
+          echo "::notice::QA212 timeout start t=$(date +%s)"
+          sleep 150
+          echo "::notice::QA212 timeout should-not-print"
