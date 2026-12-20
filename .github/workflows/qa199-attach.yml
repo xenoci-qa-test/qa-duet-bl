@@ -1,0 +1,118 @@
+name: qa199-attach
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA199 settle t=$(date +%s)"
+  c0:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          echo 0 > counter199.txt; sync
+          echo "::notice::QA199 c0 wrote=0 mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c1:
+    needs: c0
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c1 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c2:
+    needs: c1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c2 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c3:
+    needs: c2
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c3 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c4:
+    needs: c3
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c4 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c5:
+    needs: c4
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c5 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c6:
+    needs: c5
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c6 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c7:
+    needs: c6
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c7 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c8:
+    needs: c7
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          prev=$(cat counter199.txt 2>/dev/null || echo none)
+          if [ "$prev" = none ]; then next=1; else next=$((prev+1)); fi
+          echo "$next" > counter199.txt; sync
+          echo "::notice::QA199 c8 prev=$prev wrote=$next mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
