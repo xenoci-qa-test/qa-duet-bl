@@ -1,0 +1,45 @@
+name: qa242-attachpar
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA242 settle t=$(date +%s)"
+  p1:
+    needs: settle
+    strategy:
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA242 p1-${{ matrix.n }} t=$(date +%s) runner=$RUNNER_NAME"
+  p3:
+    needs: p1
+    if: always()
+    strategy:
+      max-parallel: 3
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA242 p3-${{ matrix.n }} t=$(date +%s) runner=$RUNNER_NAME"
+  p6:
+    needs: p3
+    if: always()
+    strategy:
+      max-parallel: 6
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA242 p6-${{ matrix.n }} t=$(date +%s) runner=$RUNNER_NAME"
