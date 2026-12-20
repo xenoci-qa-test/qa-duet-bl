@@ -1,0 +1,50 @@
+name: qa239-stepfail
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA239 settle t=$(date +%s)"
+  coe:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa239-coe" > "$GITHUB_WORKSPACE/../coe239.txt"; sync
+          echo "::notice::QA239 coe wrote runner=$RUNNER_NAME"
+      - continue-on-error: true
+        run: |
+          echo "QA239 coe failing step"
+          exit 3
+      - run: echo "::notice::QA239 coe after"
+  st:
+    needs: coe
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "qa239-st" > "$GITHUB_WORKSPACE/../st239.txt"; sync
+          echo "::notice::QA239 st wrote runner=$RUNNER_NAME"
+      - timeout-minutes: 1
+        run: |
+          echo "QA239 st sleeping"
+          sleep 120
+      - if: always()
+        run: echo "::notice::QA239 st after"
+  r:
+    needs: st
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          P="$GITHUB_WORKSPACE/.."
+          echo "::notice::QA239 r coe=$(cat "$P/coe239.txt" 2>/dev/null || echo none) st=$(cat "$P/st239.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
