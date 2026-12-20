@@ -1,0 +1,67 @@
+name: qa201-bigcheckout
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA201 settle t=$(date +%s)"
+  k1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          echo "$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')" > /tmp/t201
+          ls -d "$GITHUB_WORKSPACE/big/.git" >/dev/null 2>&1 && echo "::notice::QA201 k1 before=present" || echo "::notice::QA201 k1 before=absent"
+      - uses: actions/checkout@v4
+        with:
+          repository: realm/realm-swift
+          path: big
+          fetch-depth: 0
+          clean: false
+      - run: |
+          now=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t201)
+          cd "$GITHUB_WORKSPACE/big"
+          echo "::notice::QA201 k1 checkout_ms=$((now-t0)) head=$(git rev-parse --short HEAD) commits=$(git rev-list --count HEAD) files=$(git ls-files | wc -l | tr -d ' ') git_kb=$(du -sk .git | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  k2:
+    needs: k1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          echo "$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')" > /tmp/t201
+          ls -d "$GITHUB_WORKSPACE/big/.git" >/dev/null 2>&1 && echo "::notice::QA201 k2 before=present" || echo "::notice::QA201 k2 before=absent"
+      - uses: actions/checkout@v4
+        with:
+          repository: realm/realm-swift
+          path: big
+          fetch-depth: 0
+          clean: false
+      - run: |
+          now=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t201)
+          cd "$GITHUB_WORKSPACE/big"
+          echo "::notice::QA201 k2 checkout_ms=$((now-t0)) head=$(git rev-parse --short HEAD) commits=$(git rev-list --count HEAD) files=$(git ls-files | wc -l | tr -d ' ') git_kb=$(du -sk .git | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  k3:
+    needs: k2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          echo "$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000')" > /tmp/t201
+          ls -d "$GITHUB_WORKSPACE/big/.git" >/dev/null 2>&1 && echo "::notice::QA201 k3 before=present" || echo "::notice::QA201 k3 before=absent"
+      - uses: actions/checkout@v4
+        with:
+          repository: realm/realm-swift
+          path: big
+          fetch-depth: 0
+          clean: false
+      - run: |
+          now=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t201)
+          cd "$GITHUB_WORKSPACE/big"
+          echo "::notice::QA201 k3 checkout_ms=$((now-t0)) head=$(git rev-parse --short HEAD) commits=$(git rev-list --count HEAD) files=$(git ls-files | wc -l | tr -d ' ') git_kb=$(du -sk .git | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
