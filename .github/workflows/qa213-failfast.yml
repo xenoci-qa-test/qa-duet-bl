@@ -1,0 +1,31 @@
+name: qa213-failfast
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    strategy:
+      fail-fast: true
+      matrix:
+        k: [boom, slow1, slow2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA213 ${{ matrix.k }} start t=$(date +%s) runner=$RUNNER_NAME"
+          if [ "${{ matrix.k }}" = boom ]; then
+            sleep 20
+            echo "QA213 일부러 실패: 설정 파일을 찾지 못했어요" >&2
+            exit 3
+          fi
+          sleep 180
+          echo "::notice::QA213 ${{ matrix.k }} should-not-print"
+  after:
+    needs: m
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA213 after result=${{ needs.m.result }} t=$(date +%s) runner=$RUNNER_NAME"
