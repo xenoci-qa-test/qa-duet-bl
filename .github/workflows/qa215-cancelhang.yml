@@ -1,0 +1,44 @@
+name: qa215-cancelhang
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA215 s start t=$(date +%s)"
+          sleep 10
+  x1:
+    concurrency:
+      group: qa215-cancel
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA215 x1 start t=$(date +%s) runner=$RUNNER_NAME"
+          trap 'echo "::notice::QA215 x1 got-signal t=$(date +%s)"' TERM INT
+          for i in $(seq 1 40); do sleep 5; echo "QA215 x1 tick $i t=$(date +%s)"; done
+          echo "::notice::QA215 x1 end t=$(date +%s)"
+  x2:
+    needs: s
+    concurrency:
+      group: qa215-cancel
+      cancel-in-progress: true
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA215 x2 start t=$(date +%s) runner=$RUNNER_NAME"
+          sleep 5
+  after:
+    needs: [x1, x2]
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::QA215 after x1=${{ needs.x1.result }} x2=${{ needs.x2.result }} t=$(date +%s)"
