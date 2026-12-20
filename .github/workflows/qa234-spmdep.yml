@@ -1,0 +1,70 @@
+name: qa234-spmdep
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA234 settle t=$(date +%s)"
+  b1:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          C="$HOME/Library/Caches/org.swift.swiftpm"
+          echo "::notice::QA234 $GITHUB_JOB cache_before_kb=$(du -skL "$C" 2>/dev/null | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          P=/tmp/p234; rm -rf "$P"; mkdir -p "$P/Sources/Hello"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Hello",
+            dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0")],
+            targets: [.executableTarget(name: "Hello", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])]
+          )
+          SWIFT
+          cat > Sources/Hello/main.swift <<'SWIFT'
+          import ArgumentParser
+          struct Hello: ParsableCommand { func run() { print("hello") } }
+          Hello.main()
+          SWIFT
+          a=$(ms); swift package resolve 2>&1 | tail -5; r1=$?; b=$(ms)
+          swift build 2>&1 | tail -3; r2=${PIPESTATUS[0]}; c=$(ms)
+          echo "::notice::QA234 $GITHUB_JOB resolve_ms=$((b-a)) build_ms=$((c-b)) rc=$r2 cache_after_kb=$(du -skL "$C" 2>/dev/null | cut -f1)"
+          exit $r2
+  b2:
+    needs: b1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          C="$HOME/Library/Caches/org.swift.swiftpm"
+          echo "::notice::QA234 $GITHUB_JOB cache_before_kb=$(du -skL "$C" 2>/dev/null | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          P=/tmp/p234; rm -rf "$P"; mkdir -p "$P/Sources/Hello"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Hello",
+            dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", from: "1.5.0")],
+            targets: [.executableTarget(name: "Hello", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])]
+          )
+          SWIFT
+          cat > Sources/Hello/main.swift <<'SWIFT'
+          import ArgumentParser
+          struct Hello: ParsableCommand { func run() { print("hello") } }
+          Hello.main()
+          SWIFT
+          a=$(ms); swift package resolve 2>&1 | tail -5; r1=$?; b=$(ms)
+          swift build 2>&1 | tail -3; r2=${PIPESTATUS[0]}; c=$(ms)
+          echo "::notice::QA234 $GITHUB_JOB resolve_ms=$((b-a)) build_ms=$((c-b)) rc=$r2 cache_after_kb=$(du -skL "$C" 2>/dev/null | cut -f1)"
+          exit $r2
