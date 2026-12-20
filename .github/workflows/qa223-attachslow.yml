@@ -1,0 +1,48 @@
+name: qa223-attachslow
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA223 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$HOME/Library/Developer/Xcode/DerivedData/qa223"; mkdir -p "$D"
+          dd if=/dev/urandom of="$D/blob.bin" bs=1m count=300 2>/dev/null; sync
+          echo "::notice::QA223 w wrote_kb=$(du -skL "$D" | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  r1:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          D="$HOME/Library/Developer/Xcode/DerivedData/qa223"
+          echo "::notice::QA223 r1 seen_kb=$(du -skL "$D" 2>/dev/null | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          D="$HOME/Library/Developer/Xcode/DerivedData/qa223"
+          echo "::notice::QA223 r2 seen_kb=$(du -skL "$D" 2>/dev/null | cut -f1) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          rm -rf "$D"; sync
+          echo "::notice::QA223 r2 removed=$([ -d "$D" ] && echo no || echo yes)"
+  r3:
+    needs: r2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          D="$HOME/Library/Developer/Xcode/DerivedData/qa223"
+          echo "::notice::QA223 r3 seen=$([ -d "$D" ] && echo present || echo absent) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
