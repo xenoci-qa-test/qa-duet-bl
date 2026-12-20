@@ -1,0 +1,18 @@
+name: qa219-billround
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::notice::QA219 m${{ matrix.n }} start t=$(date +%s) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          sleep 60
+          echo "::notice::QA219 m${{ matrix.n }} end t=$(date +%s)"
