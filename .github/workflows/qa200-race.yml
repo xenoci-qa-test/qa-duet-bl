@@ -1,0 +1,95 @@
+name: qa200-race
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA200 settle t=$(date +%s)"
+  a1:
+    needs: settle
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big200*.bin mark200*.txt
+          dd if=/dev/urandom of=big200.bin bs=1m count=2500 2>/dev/null; sync
+          echo "::notice::QA200 a1 wrote_mb=2500 mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  b1:
+    needs: a1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big200.bin ] && echo yes || echo no)
+          rm -f big200.bin; sync
+          echo "::notice::QA200 b1 big_have=$have deleted=yes mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c1:
+    needs: b1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          echo "m1" > mark200.txt; sync
+          echo "::notice::QA200 c1 wrote=m1 big_still_there=$([ -f big200.bin ] && echo yes || echo no) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  d1:
+    needs: c1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          got=$(cat mark200.txt 2>/dev/null || echo none)
+          echo "::notice::QA200 d1 mark=$got want=m1 mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  a2:
+    needs: d1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"; rm -f big200*.bin mark200*.txt
+          dd if=/dev/urandom of=big200.bin bs=1m count=2500 2>/dev/null; sync
+          echo "::notice::QA200 a2 wrote_mb=2500 mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  b2:
+    needs: a2
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          have=$([ -f big200.bin ] && echo yes || echo no)
+          rm -f big200.bin; sync
+          echo "::notice::QA200 b2 big_have=$have deleted=yes mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c2:
+    needs: b2
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          echo "m2" > mark200.txt; sync
+          echo "::notice::QA200 c2 wrote=m2 big_still_there=$([ -f big200.bin ] && echo yes || echo no) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  d2:
+    needs: c2
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE"
+          got=$(cat mark200.txt 2>/dev/null || echo none)
+          echo "::notice::QA200 d2 mark=$got want=m2 mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
