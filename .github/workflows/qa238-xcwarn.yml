@@ -1,0 +1,26 @@
+name: qa238-xcwarn
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  w:
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [devdir, select, envjob]
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    env:
+      DEVELOPER_DIR: ${{ matrix.how == 'envjob' && '/Applications/Xcode_27.1.app/Contents/Developer' || '' }}
+    steps:
+      - run: |
+          A=/Applications/Xcode_27.1.app
+          [ -z "$DEVELOPER_DIR" ] && unset DEVELOPER_DIR
+          case "${{ matrix.how }}" in
+            devdir) export DEVELOPER_DIR="$A/Contents/Developer" ;;
+            select) sudo -n xcode-select -s "$A" 2>&1 || echo "QA238 select failed" ;;
+            envjob) : ;;
+          esac
+          echo "::notice::QA238 ${{ matrix.how }}${{ matrix.n }} mac=[$(sysctl -n machdep.cpu.brand_string)] select=$(xcode-select -p) build=[$(xcodebuild -version 2>/dev/null | tr '\n' ' ')] runner=$RUNNER_NAME"
