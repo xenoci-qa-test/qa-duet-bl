@@ -1,0 +1,41 @@
+name: qa205-cleanpaths
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA205 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          tag="w205-$(date -u +%H%M%S)"
+          echo "$tag" > "$GITHUB_WORKSPACE/in_ws205.txt"
+          mkdir -p "$GITHUB_WORKSPACE/../state205" && echo "$tag" > "$GITHUB_WORKSPACE/../state205/out_ws.txt"
+          mkdir -p "$HOME/Library/Caches/qa205" && echo "$tag" > "$HOME/Library/Caches/qa205/home.txt"
+          sync
+          echo "::notice::QA205 w tag=$tag mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+  c:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "::notice::QA205 c after_default_checkout in_ws=$(cat "$GITHUB_WORKSPACE/in_ws205.txt" 2>/dev/null || echo none) out_ws=$(cat "$GITHUB_WORKSPACE/../state205/out_ws.txt" 2>/dev/null || echo none) home=$(cat "$HOME/Library/Caches/qa205/home.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
+  r:
+    needs: c
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA205 r in_ws=$(cat "$GITHUB_WORKSPACE/in_ws205.txt" 2>/dev/null || echo none) out_ws=$(cat "$GITHUB_WORKSPACE/../state205/out_ws.txt" 2>/dev/null || echo none) home=$(cat "$HOME/Library/Caches/qa205/home.txt" 2>/dev/null || echo none) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
