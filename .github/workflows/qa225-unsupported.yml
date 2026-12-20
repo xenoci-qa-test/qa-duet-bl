@@ -1,0 +1,27 @@
+name: qa225-unsupported
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  container:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    container: node:20
+    steps:
+      - run: echo "::notice::QA225 container inside t=$(date +%s)"
+  services:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    services:
+      redis:
+        image: redis:7
+    steps:
+      - run: echo "::notice::QA225 services inside t=$(date +%s)"
+  docker:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "::notice::QA225 docker which=$(command -v docker || echo none) brew=$(command -v brew || echo none)"
+          docker run --rm hello-world
