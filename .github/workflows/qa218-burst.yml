@@ -1,0 +1,25 @@
+name: qa218-burst
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA218 m${{ matrix.n }} start t=$(date +%s) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
+          sleep 20
+  after:
+    needs: m
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA218 after result=${{ needs.m.result }} t=$(date +%s)"
