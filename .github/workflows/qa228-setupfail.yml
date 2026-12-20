@@ -1,0 +1,44 @@
+name: qa228-setupfail
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA228 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa228-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark228.txt"; sync
+          echo "::notice::QA228 w mark=$(cat "$GITHUB_WORKSPACE/../mark228.txt") mark227=$(cat "$GITHUB_WORKSPACE/../mark227.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
+  boom:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    container: node:20
+    steps:
+      - run: echo "::notice::QA228 boom inside"
+  r1:
+    needs: boom
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA228 r1 mark=$(cat "$GITHUB_WORKSPACE/../mark228.txt" 2>/dev/null || echo none) mark227=$(cat "$GITHUB_WORKSPACE/../mark227.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "::notice::QA228 r2 mark=$(cat "$GITHUB_WORKSPACE/../mark228.txt" 2>/dev/null || echo none) mark227=$(cat "$GITHUB_WORKSPACE/../mark227.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
