@@ -1,0 +1,48 @@
+name: qa231-flush
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA231 settle t=$(date +%s)"
+  a:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa231-a" > "$GITHUB_WORKSPACE/../a231.txt"
+          echo "::notice::QA231 a nosync nobg runner=$RUNNER_NAME"
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa231-b" > "$GITHUB_WORKSPACE/../b231.txt"; sync
+          echo "::notice::QA231 b sync nobg runner=$RUNNER_NAME"
+  c:
+    needs: b
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$GITHUB_WORKSPACE/.."
+          echo "qa231-c" > c231.txt; sync
+          nohup tail -f c231.txt > /dev/null 2>&1 &
+          echo "::notice::QA231 c sync bg runner=$RUNNER_NAME"
+  r:
+    needs: c
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          P="$GITHUB_WORKSPACE/.."
+          echo "::notice::QA231 r a=$(cat "$P/a231.txt" 2>/dev/null || echo none) b=$(cat "$P/b231.txt" 2>/dev/null || echo none) c=$(cat "$P/c231.txt" 2>/dev/null || echo none) hold230=$(cat "$P/hold230.txt" 2>/dev/null || echo none) mark230=$(cat "$P/mark230.txt" 2>/dev/null || echo none) runner=$RUNNER_NAME"
