@@ -1,0 +1,38 @@
+name: qa243-diskguard
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA243 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa243-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark243.txt"; sync
+          echo "::notice::QA243 w mark=$(cat "$GITHUB_WORKSPACE/../mark243.txt") runner=$RUNNER_NAME"
+  g:
+    needs: w
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          m=$(cat "$GITHUB_WORKSPACE/../mark243.txt" 2>/dev/null || echo none)
+          echo "::notice::QA243 g${{ matrix.n }} mark=$m mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          if [ "$m" = none ]; then
+            echo "::error::QA243 g${{ matrix.n }} repo disk missing: previous job's file not found"
+            exit 7
+          fi
