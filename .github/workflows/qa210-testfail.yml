@@ -1,0 +1,59 @@
+name: qa210-testfail
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  assert:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          P=/tmp/t210a; rm -rf "$P"; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Calc",
+            targets: [
+              .target(name: "Calc"),
+              .testTarget(name: "CalcTests", dependencies: ["Calc"])
+            ]
+          )
+          SWIFT
+          printf 'public func add(_ a: Int, _ b: Int) -> Int { a + b }\n' > Sources/Calc/Calc.swift
+          cat > Tests/CalcTests/CalcTests.swift <<'SWIFT'
+          import XCTest
+          @testable import Calc
+          final class CalcTests: XCTestCase {
+            func testAddOK() { XCTAssertEqual(add(2, 2), 4) }
+            func testAddWrong() { XCTAssertEqual(add(2, 2), 5, "QA210 일부러 틀린 기대값") }
+          }
+          SWIFT
+          swift test
+  crash:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          P=/tmp/t210c; rm -rf "$P"; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests"; cd "$P"
+          cat > Package.swift <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Calc",
+            targets: [
+              .target(name: "Calc"),
+              .testTarget(name: "CalcTests", dependencies: ["Calc"])
+            ]
+          )
+          SWIFT
+          printf 'public func pick(_ xs: [Int], _ i: Int) -> Int { xs[i] }\n' > Sources/Calc/Calc.swift
+          cat > Tests/CalcTests/CalcTests.swift <<'SWIFT'
+          import XCTest
+          @testable import Calc
+          final class CalcTests: XCTestCase {
+            func testPickOutOfRange() { XCTAssertEqual(pick([1, 2, 3], 7), 0) }
+          }
+          SWIFT
+          swift test
