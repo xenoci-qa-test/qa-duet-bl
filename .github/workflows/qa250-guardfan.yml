@@ -1,0 +1,37 @@
+name: qa250-guardfan
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA250 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa250-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark250.txt"; sync
+          echo "::notice::QA250 w mark=$(cat "$GITHUB_WORKSPACE/../mark250.txt") runner=$RUNNER_NAME"
+  g:
+    needs: w
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          m=$(cat "$GITHUB_WORKSPACE/../mark250.txt" 2>/dev/null || echo none)
+          echo "::notice::QA250 g${{ matrix.n }} mark=$m mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          if [ "$m" = none ]; then
+            echo "::error::QA250 g${{ matrix.n }} repo disk missing: previous job's file not found"
+            exit 7
+          fi
