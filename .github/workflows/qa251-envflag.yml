@@ -1,0 +1,33 @@
+name: qa251-envflag
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA251 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          echo "qa251-$(date -u +%H%M%S)" > "$GITHUB_WORKSPACE/../mark251.txt"; sync
+          echo "::notice::QA251 w names=[$(env | cut -d= -f1 | grep -i -E '^(XENO|BOX)' | sort | tr '\n' ' ')]"
+  g:
+    needs: w
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          m=$(cat "$GITHUB_WORKSPACE/../mark251.txt" 2>/dev/null || echo none)
+          echo "::notice::QA251 g${{ matrix.n }} mark=$m names=[$(env | cut -d= -f1 | grep -i -E '^(XENO|BOX)' | sort | tr '\n' ' ')] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
