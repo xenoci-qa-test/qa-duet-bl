@@ -1,0 +1,31 @@
+name: qa262-buildlink
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  k:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          loads=""; for s in 0 1 2 3 4 5 6; do loads="$loads $(sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}')"; [ $s -lt 6 ] && sleep 5; done
+          echo "::notice::QA262 k${{ matrix.n }} load_1min_every5s=[$loads ] ncpu=$(sysctl -n hw.ncpu) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB"
+      - run: |
+          kind() {
+            if [ -L "$1" ]; then t=$(cd "$1" 2>/dev/null && pwd -P)
+              case "$t" in /tmp/*|/private/tmp/*) echo "link->under_tmp";; "$GITHUB_WORKSPACE"/*|"$(cd "$GITHUB_WORKSPACE/.." && pwd -P)"/*) echo "link->under_workspace";; "") echo "link->unresolved";; *) echo "link->elsewhere";; esac
+            elif [ -d "$1" ]; then echo "real_dir"; else echo "missing"; fi
+          }
+          for where in /tmp/bl262 "$GITHUB_WORKSPACE/../bl262_${{ matrix.n }}"; do
+            rm -rf "$where"; mkdir -p "$where" && cd "$where"
+            swift package init --type executable --name Bl262 > /dev/null 2>&1
+            a=$(date +%s); swift build -c debug > /dev/null 2>&1; rc=$?; b=$(date +%s)
+            n=$(find -L .build -type f 2>/dev/null | wc -l | xargs)
+            echo "::notice::QA262 k${{ matrix.n }} where=$( [ "$where" = /tmp/bl262 ] && echo tmp || echo repo ) build=$((b-a))s rc=$rc dotbuild=$(kind .build) files_L=$n"
+            cd /; rm -rf "$where"
+          done
