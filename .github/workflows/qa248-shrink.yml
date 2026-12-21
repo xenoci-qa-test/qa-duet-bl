@@ -1,0 +1,42 @@
+name: qa248-shrink
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA248 settle t=$(date +%s)"
+  clean:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          DD="$HOME/Library/Developer/Xcode/DerivedData"; P="$GITHUB_WORKSPACE/.."
+          echo "::notice::QA248 clean before dd_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) parent_kb=$(du -sk "$P" 2>/dev/null | cut -f1)"
+          rm -rf "$DD"/* "$P"/mark2*.txt "$P"/*23[0-9].txt "$P"/*_232.txt
+          sync
+          echo "::notice::QA248 clean after dd_kb=$(du -skL "$DD" 2>/dev/null | cut -f1) parent_kb=$(du -sk "$P" 2>/dev/null | cut -f1) runner=$RUNNER_NAME"
+  r1:
+    needs: clean
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA248 r1 dd_kb=$(du -skL "$HOME/Library/Developer/Xcode/DerivedData" 2>/dev/null | cut -f1) runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA248 r2 runner=$RUNNER_NAME"
+  r3:
+    needs: r2
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA248 r3 runner=$RUNNER_NAME"
