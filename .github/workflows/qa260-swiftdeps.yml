@@ -1,0 +1,35 @@
+name: qa260-swiftdeps
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          bld() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Dep260" && cd "$1" || return 1
+            cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Dep260",
+            dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0")],
+            targets: [.executableTarget(name: "Dep260", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])]
+          )
+          PKG
+            printf 'import ArgumentParser\n@main struct Dep260: ParsableCommand { func run() { print("ok") } }\n' > Sources/Dep260/main.swift
+            local a=$(date +%s)
+            swift build -c debug > /tmp/b260.log 2>&1 || { tail -5 /tmp/b260.log; return 1; }
+            echo "$(( $(date +%s) - a ))s files=$(find .build -type f | wc -l | xargs)"
+          }
+          r_s=$(bld "$GITHUB_WORKSPACE/../dep260_${{ matrix.n }}"); r_rc=$?
+          t_s=$(bld /tmp/dep260); t_rc=$?
+          rm -rf /tmp/dep260 "$GITHUB_WORKSPACE/../dep260_${{ matrix.n }}"
+          echo "::notice::QA260 s${{ matrix.n }} repo_first=${r_s}(rc=$r_rc) tmp_second=${t_s}(rc=$t_rc) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
