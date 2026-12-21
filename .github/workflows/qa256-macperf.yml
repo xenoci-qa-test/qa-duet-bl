@@ -1,0 +1,21 @@
+name: qa256-macperf
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          mk() { mkdir -p "$1"; for i in $(seq 1 300); do mkdir -p "$1/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$1/d$i/f$j.js"; done; done; sync; }
+          tm() { local a=$(date +%s); "$@" > /dev/null; sync; echo $(( $(date +%s) - a )); }
+          T=/tmp/p256; R="$GITHUB_WORKSPACE/../p256_${{ matrix.n }}"
+          t_mk=$(tm mk "$T"); t_ls=$(tm find "$T" -type f); t_rm=$(tm rm -rf "$T")
+          r_mk=$(tm mk "$R"); r_ls=$(tm find "$R" -type f); r_rm=$(tm rm -rf "$R")
+          echo "::notice::QA256 p${{ matrix.n }} tmp mk=${t_mk}s ls=${t_ls}s rm=${t_rm}s | repo mk=${r_mk}s ls=${r_ls}s rm=${r_rm}s | mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
