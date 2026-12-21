@@ -1,0 +1,35 @@
+name: qa268-binfs
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  w:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          R="$(cd "$GITHUB_WORKSPACE/.." && pwd -P)"
+          fsof() { local mp; mp=$(df -P "$1" 2>/dev/null | awk 'NR==2{print $NF}'); mount | grep -F " on $mp (" | head -1 | sed -E 's/.* \(([^,)]+).*/\1/'; }
+          where() { local p; p="$(cd "$1" 2>/dev/null && pwd -P)"; case "$p" in "$R"*) echo repo_disk;; /private/tmp*|/tmp*) echo tmp;; "$HOME"*) echo home;; "") echo missing;; *) echo other;; esac; }
+          P="$GITHUB_WORKSPACE/../hb268_${{ matrix.n }}"; rm -rf "$P"; mkdir -p "$P/Sources/Hb268" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Hb268", targets: [.executableTarget(name: "Hb268")])
+          PKG
+          echo 'print("ok")' > Sources/Hb268/main.swift
+          swift build -c debug > /tmp/b268.log 2>&1; br1=$?
+          bin1=$(swift build -c debug --show-bin-path 2>/dev/null)
+          k1=none; [ -d .build ] && k1=dir; [ -L .build ] && k1=link
+          swift build --scratch-path "$P/myscratch" -c debug >> /tmp/b268.log 2>&1; br2=$?
+          bin2=$(swift build --scratch-path "$P/myscratch" -c debug --show-bin-path 2>/dev/null)
+          k2=none; [ -d myscratch ] && k2=dir; [ -L myscratch ] && k2=link
+          swiftbin=$(command -v swift); swiftkind=binary; file "$swiftbin" | grep -q text && swiftkind=script
+          note=$(grep -ci xenoci /tmp/b268.log)
+          echo "::notice::QA268 w${{ matrix.n }} default[rc=$br1 build_dir=$k1 bin_at=$(where "$bin1") bin_fs=$(fsof "$bin1")] scratch[rc=$br2 dir=$k2 bin_at=$(where "$bin2") bin_fs=$(fsof "$bin2")] swift_is=$swiftkind xenoci_lines_in_build_log=$note mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          cd /; rm -rf "$P"
