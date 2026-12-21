@@ -1,0 +1,11 @@
+name: qa249-pickup
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA249 p step_start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
