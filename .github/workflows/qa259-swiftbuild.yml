@@ -1,0 +1,26 @@
+name: qa259-swiftbuild
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          bld() {
+            rm -rf "$1"; mkdir -p "$1" && cd "$1" || return 1
+            swift package init --type executable --name Hello259 > /dev/null 2>&1 || return 1
+            local a=$(date +%s)
+            swift build -c debug > /tmp/b259.log 2>&1 || { tail -5 /tmp/b259.log; return 1; }
+            echo $(( $(date +%s) - a ))
+          }
+          t_s=$(bld /tmp/sw259); t_rc=$?
+          r_s=$(bld "$GITHUB_WORKSPACE/../sw259_${{ matrix.n }}"); r_rc=$?
+          rm -rf /tmp/sw259 "$GITHUB_WORKSPACE/../sw259_${{ matrix.n }}"
+          echo "::notice::QA259 s${{ matrix.n }} swift build tmp=${t_s}s(rc=$t_rc) repo=${r_s}s(rc=$r_rc) swift=[$(swift --version 2>/dev/null | head -1 | cut -c1-40)] mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
