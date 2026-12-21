@@ -1,0 +1,43 @@
+name: qa252-manyfiles
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA252 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../many252"; rm -rf "$D"; mkdir -p "$D"
+          a=$(date +%s)
+          for i in $(seq 1 300); do mkdir -p "$D/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$D/d$i/f$j.js"; done; done
+          sync; b=$(date +%s)
+          echo "::notice::QA252 w files=$(find "$D" -type f | wc -l | xargs) kb=$(du -sk "$D" | cut -f1) write_s=$((b-a)) runner=$RUNNER_NAME"
+  r1:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../many252"
+          a=$(date +%s); n=$(find "$D" -type f 2>/dev/null | wc -l | xargs); b=$(date +%s)
+          echo "::notice::QA252 r1 files=$n list_s=$((b-a)) runner=$RUNNER_NAME"
+  r2:
+    needs: r1
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../many252"
+          n=$(find "$D" -type f 2>/dev/null | wc -l | xargs)
+          rm -rf "$D"; sync
+          echo "::notice::QA252 r2 files=$n removed=$([ -d "$D" ] && echo no || echo yes) runner=$RUNNER_NAME"
