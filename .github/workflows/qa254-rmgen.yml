@@ -1,0 +1,42 @@
+name: qa254-rmgen
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA254 settle t=$(date +%s)"
+  wa:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../a254"; rm -rf "$D"; mkdir -p "$D"
+          for i in $(seq 1 300); do mkdir -p "$D/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$D/d$i/f$j.js"; done; done; sync
+          echo "::notice::QA254 wa files=$(find "$D" -type f | wc -l | xargs) runner=$RUNNER_NAME"
+  wb:
+    needs: wa
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../b254"; rm -rf "$D"; mkdir -p "$D"
+          for i in $(seq 1 300); do mkdir -p "$D/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$D/d$i/f$j.js"; done; done; sync
+          echo "::notice::QA254 wb files=$(find "$D" -type f | wc -l | xargs) a_seen=$(find "$GITHUB_WORKSPACE/../a254" -type f 2>/dev/null | wc -l | xargs) runner=$RUNNER_NAME"
+  t:
+    needs: wb
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          R="$GITHUB_WORKSPACE/.."
+          tm() { local a=$(date +%s); "$@"; sync; echo $(( $(date +%s) - a )); }
+          na=$(find "$R/a254" -type f 2>/dev/null | wc -l | xargs); nb=$(find "$R/b254" -type f 2>/dev/null | wc -l | xargs)
+          rm_b=$(tm rm -rf "$R/b254"); rm_a=$(tm rm -rf "$R/a254")
+          echo "::notice::QA254 t a_files=$na rm_a=${rm_a}s (2 gens old) | b_files=$nb rm_b=${rm_b}s (1 gen old) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
