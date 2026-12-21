@@ -1,0 +1,36 @@
+name: qa255-rmmac
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA255 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../m255"; rm -rf "$D"; mkdir -p "$D"
+          for i in $(seq 1 300); do mkdir -p "$D/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$D/d$i/f$j.js"; done; done; sync
+          echo "::notice::QA255 w files=$(find "$D" -type f | wc -l | xargs) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+  r:
+    needs: w
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          D="$GITHUB_WORKSPACE/../m255"
+          a=$(date +%s); n=$(find "$D" -type f 2>/dev/null | wc -l | xargs); b=$(date +%s)
+          rm -rf "$D"; sync; c=$(date +%s)
+          echo "::notice::QA255 r${{ matrix.n }} files=$n find_s=$((b-a)) rm_s=$((c-b)) mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
