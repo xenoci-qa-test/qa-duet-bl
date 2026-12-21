@@ -1,0 +1,20 @@
+name: qa261-cpubench
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  c:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          l0=$(sysctl -n vm.loadavg | tr -d '{}' | xargs)
+          a=$(date +%s); dd if=/dev/zero bs=1m count=4096 2>/dev/null | shasum -a 256 > /dev/null; b=$(date +%s)
+          for k in 1 2 3 4; do ( dd if=/dev/zero bs=1m count=1024 2>/dev/null | shasum -a 256 > /dev/null ) & done; wait; c=$(date +%s)
+          l1=$(sysctl -n vm.loadavg | tr -d '{}' | xargs)
+          echo "::notice::QA261 c${{ matrix.n }} single_4GB=$((b-a))s parallel4x1GB=$((c-b))s ncpu=$(sysctl -n hw.ncpu) load_before=[$l0] load_after=[$l1] mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
