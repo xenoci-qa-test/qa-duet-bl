@@ -1,0 +1,24 @@
+name: qa263-fscase
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  f:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          chk() {
+            local d="$1/case263_${{ matrix.n }}"; rm -rf "$d"; mkdir -p "$d"
+            echo upper > "$d/Readme.md"; echo lower > "$d/readme.md"
+            local n=$(ls "$d" | wc -l | xargs); local c=$(cat "$d/Readme.md")
+            rm -rf "$d"
+            echo "fs=$(stat -f %T "$1" 2>/dev/null) files_after_two_names=$n Readme_content=$c"
+          }
+          R="$GITHUB_WORKSPACE/.."
+          echo "::notice::QA263 f${{ matrix.n }} repo[$(chk "$R")] tmp[$(chk /tmp)] repo_du_mb=$(( $(du -sk "$R" 2>/dev/null | cut -f1) / 1024 )) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
