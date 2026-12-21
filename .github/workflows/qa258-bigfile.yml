@@ -1,0 +1,20 @@
+name: qa258-bigfile
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  b:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          tm() { local a=$(date +%s); "$@" > /dev/null 2>&1; sync; echo $(( $(date +%s) - a )); }
+          T=/tmp/big258; R="$GITHUB_WORKSPACE/../big258_${{ matrix.n }}"
+          t_w=$(tm dd if=/dev/zero of="$T" bs=1m count=1024); t_r=$(tm dd if="$T" of=/dev/null bs=1m); rm -f "$T"
+          r_w=$(tm dd if=/dev/zero of="$R" bs=1m count=1024); r_r=$(tm dd if="$R" of=/dev/null bs=1m); r_rm=$(tm rm -f "$R")
+          echo "::notice::QA258 b${{ matrix.n }} 1GB tmp write=${t_w}s read=${t_r}s | repo write=${r_w}s read=${r_r}s rm=${r_rm}s | mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
