@@ -1,0 +1,33 @@
+name: qa269-hfsbuild2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  b:
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [hfs_first, tmp_first]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          fsof() { local mp; mp=$(df -P "$1" 2>/dev/null | awk 'NR==2{print $NF}'); mount | grep -F " on $mp (" | head -1 | sed -E 's/.* \(([^,)]+).*/\1/'; }
+          mk() {
+            rm -rf "$1"; mkdir -p "$1/Sources/Hb269"
+            cat > "$1/Package.swift" <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Hb269",
+            dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0")],
+            targets: [.executableTarget(name: "Hb269", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])]
+          )
+          PKG
+            printf 'import ArgumentParser\n@main struct Hb269: ParsableCommand { func run() { print("ok") } }\n' > "$1/Sources/Hb269/main.swift"
+          }
+          run_default() { local P="$GITHUB_WORKSPACE/../hb269_def"; mk "$P"; cd "$P"; local a=$(date +%s); swift build -c debug > /tmp/b269d.log 2>&1; local r=$?; local b=$(date +%s); local fs=$(fsof "$(swift build -c debug --show-bin-path 2>/dev/null)"); cd /; rm -rf "$P"; echo "default=$((b-a))s(rc=$r,fs=$fs)"; }
+          run_tmp() { local P=/tmp/hb269_tmp; mk "$P"; cd "$P"; local a=$(date +%s); /usr/bin/xcrun swift build --scratch-path /tmp/hb269_scr -c debug > /tmp/b269t.log 2>&1; local r=$?; local b=$(date +%s); local fs=$(fsof /tmp/hb269_scr); local made=no; [ -d /tmp/hb269_scr ] && made=yes; cd /; rm -rf "$P" /tmp/hb269_scr; echo "tmp_real_swift=$((b-a))s(rc=$r,fs=$fs,scratch_made=$made)"; }
+          if [ "${{ matrix.order }}" = hfs_first ]; then x=$(run_default); y=$(run_tmp); else y=$(run_tmp); x=$(run_default); fi
+          echo "::notice::QA269 ${{ matrix.order }} $x $y mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB runner=$RUNNER_NAME"
