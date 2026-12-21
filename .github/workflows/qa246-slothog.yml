@@ -1,0 +1,27 @@
+name: qa246-slothog
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  slow:
+    strategy:
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA246 slow${{ matrix.n }} step_start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+          sleep 40
+  other:
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA246 other${{ matrix.n }} step_start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+          sleep 10
