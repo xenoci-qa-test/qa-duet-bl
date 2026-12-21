@@ -1,0 +1,35 @@
+name: qa257-diskcontend
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          R="$GITHUB_WORKSPACE/../s257_${{ matrix.n }}"
+          a=$(date +%s); mkdir -p "$R"; for i in $(seq 1 300); do mkdir -p "$R/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$R/d$i/f$j.js"; done; done; sync; b=$(date +%s)
+          rm -rf "$R"; sync; c=$(date +%s)
+          echo "::notice::QA257 s${{ matrix.n }} repo mk=$((b-a))s rm=$((c-b))s mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB t=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+  c:
+    needs: s
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          R="$GITHUB_WORKSPACE/../c257_${{ matrix.n }}"
+          a=$(date +%s); mkdir -p "$R"; for i in $(seq 1 300); do mkdir -p "$R/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$R/d$i/f$j.js"; done; done; sync; b=$(date +%s)
+          rm -rf "$R"; sync; c=$(date +%s)
+          echo "::notice::QA257 c${{ matrix.n }} repo mk=$((b-a))s rm=$((c-b))s mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB t=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
