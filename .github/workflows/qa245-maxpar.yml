@@ -1,0 +1,18 @@
+name: qa245-maxpar
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    strategy:
+      max-parallel: 1
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA245 m${{ matrix.n }} step_start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+          sleep 20
+          echo "::notice::QA245 m${{ matrix.n }} step_end=$(date -u +%H:%M:%S)"
