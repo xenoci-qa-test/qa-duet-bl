@@ -1,0 +1,29 @@
+name: qa247-chain
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA247 a start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA247 b start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+  c:
+    needs: b
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA247 c start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
+  d:
+    needs: c
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: echo "::notice::QA247 d start=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
