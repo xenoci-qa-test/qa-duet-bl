@@ -1,0 +1,24 @@
+name: qa265-mounttype
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          rootmp=$(df -P / | awk 'NR==2{print $NF}')
+          fs() {
+            local mp; mp=$(df -P "$1" 2>/dev/null | awk 'NR==2{print $NF}')
+            local ty; ty=$(mount | grep -F " on $mp (" | head -1 | sed -E 's/.* \(([^,)]+).*/\1/')
+            local same=no; [ "$mp" = "$rootmp" ] && same=yes
+            echo "${ty:-?}/root_disk=$same"
+          }
+          R="$GITHUB_WORKSPACE/.."; DD="$HOME/Library/Developer/Xcode/DerivedData"; mkdir -p "$DD"
+          echo "::notice::QA265 t${{ matrix.n }} repo=[$(fs "$R")] workspace=[$(fs "$GITHUB_WORKSPACE")] deriveddata=[$(fs "$DD")] tmp=[$(fs /tmp)] home=[$(fs "$HOME")] mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
