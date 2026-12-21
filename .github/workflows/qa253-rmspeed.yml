@@ -1,0 +1,35 @@
+name: qa253-rmspeed
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  settle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          sleep 60
+          echo "::notice::QA253 settle t=$(date +%s)"
+  w:
+    needs: settle
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          mk() { mkdir -p "$1"; for i in $(seq 1 300); do mkdir -p "$1/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$1/d$i/f$j.js"; done; done; sync; }
+          mk "$GITHUB_WORKSPACE/../old253"
+          echo "::notice::QA253 w wrote old253 files=$(find "$GITHUB_WORKSPACE/../old253" -type f | wc -l | xargs) runner=$RUNNER_NAME"
+  t:
+    needs: w
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          mk() { mkdir -p "$1"; for i in $(seq 1 300); do mkdir -p "$1/d$i"; for j in $(seq 1 100); do echo "$i-$j" > "$1/d$i/f$j.js"; done; done; sync; }
+          tm() { local a=$(date +%s); "$@"; sync; echo $(( $(date +%s) - a )); }
+          R="$GITHUB_WORKSPACE/.."
+          mk_tmp=$(tm mk /tmp/new253); rm_tmp=$(tm rm -rf /tmp/new253)
+          mk_disk=$(tm mk "$R/new253"); rm_disk=$(tm rm -rf "$R/new253")
+          n_old=$(find "$R/old253" -type f 2>/dev/null | wc -l | xargs); rm_old=$(tm rm -rf "$R/old253")
+          echo "::notice::QA253 t tmp mk=${mk_tmp}s rm=${rm_tmp}s | disk_new mk=${mk_disk}s rm=${rm_disk}s | disk_old files=$n_old rm=${rm_old}s mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
