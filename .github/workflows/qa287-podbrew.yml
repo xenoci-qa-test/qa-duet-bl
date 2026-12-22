@@ -1,0 +1,39 @@
+name: qa287-podbrew
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: tools
+        run: |
+          out=""
+          for t in brew pod fastlane bundle node xcodegen swiftlint xcbeautify gh jq; do command -v $t >/dev/null 2>&1 && out="$out $t=yes" || out="$out $t=no"; done
+          echo "::notice::QA287 run=$GITHUB_RUN_NUMBER tools:$out runner=$RUNNER_NAME"
+      - name: brew
+        run: |
+          pre=$(command -v xcodegen >/dev/null 2>&1 && echo yes || echo no)
+          a=$(date +%s); brew install xcodegen > /tmp/brew.log 2>&1; r=$?; b=$(date +%s)
+          [ $r -ne 0 ] && tail -15 /tmp/brew.log
+          echo "::notice::QA287 run=$GITHUB_RUN_NUMBER brew pre=$pre rc=$r secs=$((b-a)) version=[$(xcodegen --version 2>&1 | head -1)]"
+          exit $r
+      - name: pods
+        run: |
+          P="$GITHUB_WORKSPACE/p287"; had=$([ -d "$P/Pods" ] && echo yes || echo no)
+          mkdir -p "$P/App" && cd "$P"
+          echo 'import SnapKit; public let x287 = 1' > App/A.swift
+          printf 'name: P287\ntargets:\n  P287:\n    type: framework\n    platform: iOS\n    deploymentTarget: "17.0"\n    sources: [App]\n    settings:\n      GENERATE_INFOPLIST_FILE: YES\n' > project.yml
+          printf 'platform :ios, "17.0"\nuse_frameworks!\ntarget "P287" do\n  pod "SnapKit"\nend\n' > Podfile
+          xcodegen generate > /tmp/gen.log 2>&1 || { cat /tmp/gen.log; exit 1; }
+          a=$(date +%s); pod install > /tmp/pod.log 2>&1; pr=$?; b=$(date +%s)
+          [ $pr -ne 0 ] && { tail -20 /tmp/pod.log; echo "::notice::QA287 pod rc=$pr"; exit $pr; }
+          xcodebuild -workspace P287.xcworkspace -scheme P287 -destination 'generic/platform=iOS Simulator' build > /tmp/x.log 2>&1; xr=$?; c=$(date +%s)
+          [ $xr -ne 0 ] && tail -20 /tmp/x.log
+          echo "::notice::QA287 run=$GITHUB_RUN_NUMBER pods_before=$had pod_secs=$((b-a)) build_rc=$xr build_secs=$((c-b))"
+          exit $xr
