@@ -1,0 +1,27 @@
+name: qa315-metal
+on: workflow_dispatch
+jobs:
+  m:
+    name: metal ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bare, fetch, watch]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          mkdir -p "$RUNNER_TEMP/m315/Sources/M315" && cd "$RUNNER_TEMP/m315"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "M315", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "M315", targets: ["M315"])], targets: [.target(name: "M315", resources: [.process("Fx.metal")])])\n' > Package.swift
+          printf 'import Metal\npublic let name = "fx"\n' > Sources/M315/M.swift
+          printf '#include <metal_stdlib>\nusing namespace metal;\nkernel void dbl(device float* d [[buffer(0)]], uint i [[thread_position_in_grid]]) { d[i] *= 2; }\n' > Sources/M315/Fx.metal
+      - if: matrix.mode == 'fetch'
+        run: |
+          a=$(date +%s); xcodebuild -downloadComponent MetalToolchain > dl.log 2>&1 || { tail -5 dl.log; exit 1; }
+          echo "::notice::QA315 metal_download_secs=$(( $(date +%s) - a )) last=[$(tail -1 dl.log | cut -c1-120)]"
+      - if: matrix.mode != 'watch'
+        run: cd "$RUNNER_TEMP/m315" && xcodebuild build -scheme M315 -destination generic/platform=iOS
+      - if: matrix.mode == 'watch'
+        run: |
+          a=$(date +%s); r=0; perl -e 'alarm 420; exec @ARGV' xcodebuild -downloadPlatform watchOS > dl.log 2>&1 || r=$?
+          echo "::notice::QA315 watch rc=$r secs=$(( $(date +%s) - a )) last=[$(tr '\r' '\n' < dl.log | tail -1 | cut -c1-140)] runtimes=[$(xcrun simctl list runtimes | grep -oE '^watchOS [0-9.]+' | tr '\n' ',')]"
