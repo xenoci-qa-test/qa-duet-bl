@@ -1,0 +1,26 @@
+name: qa285-twojobs
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa285_marker" 2>/dev/null || echo none)
+          echo "p_run${GITHUB_RUN_NUMBER}" > "$D/qa285_marker"
+          sleep 15
+          echo "::notice::QA285 p run=$GITHUB_RUN_NUMBER prev=$prev runner=$RUNNER_NAME"
+  q:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa285_marker" 2>/dev/null || echo none)
+          echo "q_run${GITHUB_RUN_NUMBER}" > "$D/qa285_marker"
+          sleep 15
+          echo "::notice::QA285 q run=$GITHUB_RUN_NUMBER prev=$prev runner=$RUNNER_NAME"
