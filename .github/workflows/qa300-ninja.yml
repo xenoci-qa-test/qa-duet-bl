@@ -12,41 +12,33 @@ jobs:
         with:
           clean: false
       - run: |
-          export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install ninja > /tmp/brew.log 2>&1; echo "brew rc=$?"
-          cat > /tmp/n301.py <<'PY'
-          import os, random, subprocess, sys, time
-          bad = 0
-          def run(d, *a):
-              global bad
-              p = subprocess.run(a, cwd=d, capture_output=True, text=True)
-              if p.returncode: bad += 1; print((p.stdout + p.stderr)[-600:], file=sys.stderr)
-              return p.stdout.strip()
-          def put(p, s):
-              os.makedirs(os.path.dirname(p), exist_ok=True)
-              with open(p, "w") as f: f.write(s)
-          def trial(n, edit, build, show):
-              stale = 0
-              for i in range(n):
-                  time.sleep(random.random())
-                  edit(100 + 2 * i); build(); edit(101 + 2 * i); build()
-                  if show() != "v%d" % (101 + 2 * i): stale += 1
-              return "%d/%d" % (stale, n)
-          def c(base):
-              d = os.path.join(base, "c301"); subprocess.run(["rm", "-rf", d])
-              put(d + "/CMakeLists.txt", "cmake_minimum_required(VERSION 3.10)\nproject(app C)\nadd_executable(app main.c)\n")
-              put(d + "/main.c", '#include <stdio.h>\n#include "ver.h"\nint main(void) { printf("v%d", VER); return 0; }\n')
-              put(d + "/ver.h", "#define VER 100\n"); run(d, "cmake", "-G", "Ninja", "-B", "b", ".")
-              return trial(12, lambda v: put(d + "/ver.h", "#define VER %d\n" % v), lambda: run(d, "cmake", "--build", "b"), lambda: run(d, "b/app"))
-          def swift(base):
-              d = os.path.join(base, "s301"); subprocess.run(["rm", "-rf", d])
-              put(d + "/Package.swift", '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "App", targets: [.executableTarget(name: "App")])\n')
-              return trial(3, lambda v: put(d + "/Sources/App/main.swift", 'print("v%d")\n' % v), lambda: run(d, "swift", "build"), lambda: run(d, ".build/debug/App"))
-          ws = os.environ["GITHUB_WORKSPACE"]; out = []
-          for name, f in (("cmake_ninja", c), ("swift", swift)):
-              for w, b in (("ws", ws), ("tmp", "/tmp")): out.append("%s_%s=%s" % (name, w, f(b)))
-          print("stale " + " ".join(out) + " errors=%d" % bad)
+          rm -rf "$GITHUB_WORKSPACE/c301" "$GITHUB_WORKSPACE/s301"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install uv > /tmp/brew.log 2>&1; echo "brew rc=$?"
+          cat > /tmp/n302.py <<'PY'
+          import os, subprocess, time
+          def sh(*a):
+              t = time.time(); p = subprocess.run(a, capture_output=True, text=True)
+              return p.returncode, time.time() - t, p.stderr
+          def free(d): s = os.statvfs(d); return s.f_bavail * s.f_frsize
+          def check(tag, base):
+              d = os.path.join(base, "n302"); sh("rm", "-rf", d); os.makedirs(d); a = d + "/a.bin"
+              with open(a, "wb") as f:
+                  for _ in range(1024): f.write(os.urandom(1 << 20))
+                  f.flush(); os.fsync(f.fileno())
+              f0 = free(d); rc, s, _ = sh("cp", "-c", a, d + "/b.bin"); os.sync(); time.sleep(1)
+              out = "clone1G rc=%d secs=%.2f used_mb=%d" % (rc, s, (f0 - free(d)) >> 20)
+              t = time.time()
+              with open(d + "/s.bin", "wb") as f: f.truncate(3 << 30)
+              s = time.time() - t; out += " sparse3G secs=%.2f real_mb=%d" % (s, os.stat(d + "/s.bin").st_blocks * 512 >> 20)
+              v = d + "/venv"; r0 = sh("uv", "venv", v)[0]
+              rc, s, err = sh("uv", "pip", "install", "--python", v + "/bin/python", "pandas", "scipy")
+              sh("rm", "-rf", v); sh("uv", "venv", v)
+              rc2, s2, err2 = sh("uv", "pip", "install", "--python", v + "/bin/python", "pandas", "scipy")
+              out += " uv rc=%d,%d,%d cold=%.1f warm=%.1f copy_warning=%s" % (r0, rc, rc2, s, s2, "full copy" in err2)
+              if rc2: print(err2[-400:])
+              sh("rm", "-rf", d); print("::notice::QA302 %s %s" % (tag, out), flush=True)
+          check("ws", os.environ["GITHUB_WORKSPACE"]); check("tmp", "/tmp")
           PY
-          python3 /tmp/n301.py > /tmp/n301.out 2> /tmp/n301.err; tail -c 1500 /tmp/n301.err
+          python3 /tmp/n302.py
           fs=$(diskutil info "$(df "$GITHUB_WORKSPACE/." | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs)
-          echo "::notice::QA301 run=$GITHUB_RUN_NUMBER $(tail -1 /tmp/n301.out) fs_ws=[$fs]"
+          echo "::notice::QA302 run=$GITHUB_RUN_NUMBER fs_ws=[$fs] $(uv --version)"
