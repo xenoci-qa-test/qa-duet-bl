@@ -1,0 +1,29 @@
+name: qa304-macro
+on: workflow_dispatch
+jobs:
+  m:
+    name: macro ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [bare, skip]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          mkdir -p Sources/M304
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "M304", platforms: [.macOS(.v13)], products: [.library(name: "M304", targets: ["M304"])],
+            dependencies: [.package(url: "https://github.com/pointfreeco/swift-case-paths", from: "1.5.0")],
+            targets: [.target(name: "M304", dependencies: [.product(name: "CasePaths", package: "swift-case-paths")])])
+          PKG
+          printf 'import CasePaths\n@CasePathable public enum Screen { case home, detail(Int) }\n' > Sources/M304/Screen.swift
+      - if: matrix.mode == 'skip'
+        run: |
+          a=$(date +%s)
+          xcodebuild -scheme M304 -destination platform=macOS -skipMacroValidation -quiet build
+          echo "::notice::QA304 skip ok secs=$(( $(date +%s) - a ))"
+      - if: matrix.mode == 'bare'
+        run: xcodebuild -scheme M304 -destination platform=macOS build
