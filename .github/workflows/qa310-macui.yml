@@ -1,0 +1,60 @@
+name: qa310-macui
+on: workflow_dispatch
+jobs:
+  u:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          W="$RUNNER_TEMP/m310"; rm -rf "$W"; mkdir -p "$W/App" "$W/UI"; cd "$W"
+          cat > App/App.swift <<'SW'
+          import SwiftUI
+          struct Counter: View {
+            @State private var n = 0
+            var body: some View {
+              VStack { Text("count \(n)").accessibilityIdentifier("label"); Button("Add") { n += 1 }.accessibilityIdentifier("add") }.frame(width: 300, height: 200)
+            }
+          }
+          @main struct M310: App { var body: some Scene { WindowGroup { Counter() } } }
+          SW
+          cat > UI/UITests.swift <<'SW'
+          import XCTest
+          final class UITests: XCTestCase {
+            @MainActor func testAdd() {
+              let app = XCUIApplication(); app.launch()
+              let add = app.buttons["add"]
+              XCTAssertTrue(add.waitForExistence(timeout: 20))
+              add.click(); add.click()
+              XCTAssertEqual(app.staticTexts["label"].value as? String, "count 2")
+            }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: M310
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, CODE_SIGN_IDENTITY: "-", CODE_SIGN_STYLE: Manual, SWIFT_VERSION: "6.0" } }
+          targets:
+            M310:
+              type: application
+              platform: macOS
+              deploymentTarget: "14.0"
+              sources: [App]
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.m310 } }
+            M310UITests:
+              type: bundle.ui-testing
+              platform: macOS
+              deploymentTarget: "14.0"
+              sources: [UI]
+              dependencies: [{ target: M310 }]
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.m310.uitests } }
+          schemes:
+            M310:
+              build: { targets: { M310: all } }
+              test: { targets: [M310UITests] }
+          Y
+          xcodegen generate -q
+          echo "::notice::QA310 automation=[$(automationmodetool 2>&1 | tr '\n' ' ' | cut -c1-200)]"
+          echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+      - run: cd "$RUNNER_TEMP/m310" && xcodebuild test -scheme M310 -destination platform=macOS
+      - if: always()
+        run: echo "::notice::QA310 test_secs=$(( $(date +%s) - T0 ))"
