@@ -1,0 +1,26 @@
+name: qa309-finder
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  f:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          t() {
+            a=$(date +%s); o=$(perl -e 'alarm 25; exec @ARGV' osascript -e "with timeout of 12 seconds" -e "$2" -e "end timeout" 2>&1); r=$?
+            echo "::notice::QA309 $1 rc=$r secs=$(( $(date +%s) - a )) out=[$(echo "$o" | tail -1 | cut -c1-200)]"; }
+          echo "::notice::QA309 session=$(launchctl managername) console=$(stat -f %Su /dev/console) finder=$(pgrep -x Finder | wc -l | xargs) dock=$(pgrep -x Dock | wc -l | xargs) user=$(id -un)"
+          t plain 'return 1 + 1'
+          t finder_version 'tell application "Finder" to get version'
+          t finder_disks 'tell application "Finder" to get name of every disk'
+          t system_events 'tell application "System Events" to get name of first process whose frontmost is true'
+          t textedit 'tell application "TextEdit" to get version'
+      - run: |
+          W="$RUNNER_TEMP/w309"; rm -rf "$W"; mkdir -p "$W/root"; echo hi > "$W/root/a.txt"; cd "$W"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          a=$(date +%s); perl -e 'alarm 60; exec @ARGV' create-dmg --skip-jenkins --volname A309 plain.dmg root > cd.log 2>&1; r=$?
+          [ $r -ne 0 ] && tail -8 cd.log
+          echo "::notice::QA309 create-dmg --skip-jenkins rc=$r secs=$(( $(date +%s) - a )) size=$(stat -f %z plain.dmg 2>/dev/null)"
