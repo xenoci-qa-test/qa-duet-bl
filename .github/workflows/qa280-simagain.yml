@@ -1,0 +1,38 @@
+name: qa280-simagain
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  sim:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          P="$GITHUB_WORKSPACE/p280"; kept=yes
+          if [ ! -f "$P/Package.swift" ]; then
+            kept=no; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests"
+            cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc", platforms: [.iOS(.v17)],
+            targets: [.target(name: "Calc"), .testTarget(name: "CalcTests", dependencies: ["Calc"])])
+          SWIFT
+            for i in $(seq 1 150); do printf 'public func f%d(_ a: Int) -> Int { (0..<a).map { $0 * %d }.reduce(0, +) }\n' $i $i > "$P/Sources/Calc/F$i.swift"; done
+            printf 'import XCTest\nimport Calc\nfinal class CalcTests: XCTestCase { func testF1() { XCTAssertEqual(Calc.f1(3), 3) } }\n' > "$P/Tests/CalcTests/CalcTests.swift"
+          fi
+          cd "$P"
+          UDID=$(xcrun simctl list devices available 2>/dev/null | grep -m1 'iPhone' | grep -oE '[0-9A-F-]{36}')
+          [ -n "$UDID" ] || { echo "::notice::QA280 no iPhone simulator"; exit 4; }
+          S=Calc; xcodebuild -list 2>/dev/null | grep -q 'Calc-Package' && S=Calc-Package
+          a=$(ms); xcodebuild -scheme "$S" -destination "id=$UDID" build-for-testing > /tmp/b280.log 2>&1; br=$?; b=$(ms)
+          comp=$(grep -c '^SwiftCompile\|^CompileSwift' /tmp/b280.log)
+          xcodebuild -scheme "$S" -destination "id=$UDID" test-without-building > /tmp/t280.log 2>&1; tr=$?; c=$(ms)
+          [ $br -ne 0 ] && tail -15 /tmp/b280.log
+          [ $tr -ne 0 ] && tail -15 /tmp/t280.log
+          echo "::notice::QA280 run=$GITHUB_RUN_NUMBER kept=$kept build_rc=$br build_ms=$((b-a)) compile_lines=$comp test_rc=$tr test_ms=$((c-b)) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          [ $br -eq 0 ] && [ $tr -eq 0 ]
