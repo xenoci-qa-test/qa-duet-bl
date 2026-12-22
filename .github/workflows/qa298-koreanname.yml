@@ -40,8 +40,8 @@ jobs:
           import PackageDescription
           let package = Package(name: "Calc", targets: [.target(name: "Calc"), .testTarget(name: "CalcTests", dependencies: ["Calc"])])
           PKG
-          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > "Sources/Calc/계산기.swift"
-          printf 'import XCTest\nimport Calc\nfinal class T: XCTestCase { func test더하기() { XCTAssertEqual(add(1, 2), 3) } }\n' > "Tests/CalcTests/시험.swift"
+          echo 'public func plus298(_ a: Int, _ b: Int) -> Int { a + b }' > "Sources/Calc/계산기.swift"
+          printf 'import XCTest\nimport Calc\nfinal class T: XCTestCase { func test더하기() { XCTAssertEqual(plus298(1, 2), 3) } }\n' > "Tests/CalcTests/시험.swift"
           a=$(date +%s); swift test > /tmp/s.log 2>&1; r=$?; b=$(date +%s)
           [ $r -ne 0 ] && tail -20 /tmp/s.log
           echo "::notice::QA298 run=$GITHUB_RUN_NUMBER swift_test_rc=$r secs=$((b-a)) passed=$(grep -c 'passed (' /tmp/s.log)"
