@@ -1,0 +1,36 @@
+name: qa303-rust
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: BurntSushi/ripgrep
+          path: rg
+          clean: false
+      - run: |
+          a=$(date +%s); had=$(command -v cargo > /dev/null && echo yes || echo no)
+          [ $had = no ] && { HOMEBREW_NO_AUTO_UPDATE=1 brew install rust > /tmp/brew.log 2>&1 || { tail -15 /tmp/brew.log; exit 3; }; }
+          b=$(date +%s); cd "$GITHUB_WORKSPACE/rg"; before=$(ls -d target 2>/dev/null)
+          cargo build > /tmp/c.log 2>&1; r=$?; c=$(date +%s); [ $r -ne 0 ] && tail -25 /tmp/c.log
+          echo "::notice::QA303 run=$GITHUB_RUN_NUMBER cargo_preinstalled=$had install_secs=$((b-a)) [$(cargo --version)] target_before=[$before] build_rc=$r build_secs=$((c-b)) compiled=$(grep -c ' Compiling ' /tmp/c.log)"
+          exit $r
+      - run: |
+          t() {
+            d="$1/s303"; rm -rf "$d"; mkdir -p "$d/src"; cd "$d" || return
+            printf '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n[workspace]\n' > Cargo.toml
+            stale=0; bad=0
+            for i in 10 12 14 16 18 20 22 24; do
+              for v in $i $((i+1)); do echo "fn main() { println!(\"v$v\"); }" > src/main.rs; cargo build -q > /tmp/s.log 2>&1 || { bad=$((bad+1)); tail -5 /tmp/s.log; }; done
+              [ "$(./target/debug/app)" = "v$((i+1))" ] || stale=$((stale+1))
+              sleep 1
+            done
+            echo "stale=$stale/8 err=$bad"; }
+          w=$(t "$GITHUB_WORKSPACE" | tail -1); p=$(t /tmp | tail -1)
+          fs=$(diskutil info "$(df "$GITHUB_WORKSPACE/." | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs)
+          echo "::notice::QA303 run=$GITHUB_RUN_NUMBER ws[$w] tmp[$p] fs_ws=[$fs]"
