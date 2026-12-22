@@ -1,0 +1,44 @@
+name: qa312-local
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  l:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          mkdir -p /tmp/s312 && cd /tmp/s312 && echo hello312 > index.html
+          python3 -m http.server 8312 --bind :: > /tmp/srv.log 2>&1 &
+          sleep 2; H=$(hostname); IP=$(ipconfig getifaddr en0)
+          echo "::notice::QA312 proxy_set=[$(env | cut -d= -f1 | grep -i proxy | sort | tr '\n' ' ')] no_proxy_has: localhost=$(echo "$NO_PROXY,$no_proxy" | grep -c localhost) loop=$(echo "$NO_PROXY,$no_proxy" | grep -c 127.0.0.1) local=$(echo "$NO_PROXY,$no_proxy" | grep -c '\.local')"
+          cat > u.swift <<'SW'
+          import Foundation
+          let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 8
+          let s = DispatchSemaphore(value: 0)
+          URLSession(configuration: c).dataTask(with: URL(string: CommandLine.arguments[1])!) { d, r, e in
+            print((r as? HTTPURLResponse)?.statusCode ?? 0, e?.localizedDescription ?? ""); s.signal() }.resume()
+          s.wait()
+          SW
+          swiftc u.swift -o u || exit 2
+          i=0
+          for h in localhost 127.0.0.1 '[::1]' "$H" "$IP" app.localhost; do
+            i=$((i+1)); n=$(echo "localhost 127.0.0.1 ipv6 hostname lan_ip app.localhost" | cut -d' ' -f$i); u="http://$h:8312/"
+            c=$(curl -s -o /dev/null -m 8 -w '%{http_code}' "$u"); p=$(python3 -c 'import sys,urllib.request as r
+          try: print(r.urlopen(sys.argv[1], timeout=8).status)
+          except Exception as e: print(type(e).__name__, str(e)[:60])' "$u")
+            o=$(node -e 'fetch(process.argv[1],{signal:AbortSignal.timeout(8000)}).then(r=>console.log(r.status),e=>console.log(e.name,(e.cause||{}).code))' "$u")
+            echo "::notice::QA312 $n curl=$c python=[$p] node=[$o] urlsession=[$(./u "$u")]"
+          done
+      - run: |
+          screencapture -x /tmp/shot.png; r=$?; sz=$(sips -g pixelWidth -g pixelHeight /tmp/shot.png 2>/dev/null | awk '/pixel/ {print $2}' | xargs)
+          a=$(date +%s); perl -e 'alarm 20; exec @ARGV' sudo -n safaridriver --enable > /tmp/sd.log 2>&1 < /dev/null; e=$?
+          safaridriver -p 4446 > /tmp/sd2.log 2>&1 & sleep 3
+          s=$(curl -s --noproxy '*' -m 40 -X POST http://localhost:4446/session -H 'Content-Type: application/json' -d '{"capabilities":{"alwaysMatch":{"browserName":"safari"}}}')
+          id=$(echo "$s" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"].get("sessionId",""))' 2>/dev/null)
+          t=""; if [ -n "$id" ]; then curl -s --noproxy '*' -m 30 -X POST "http://localhost:4446/session/$id/url" -H 'Content-Type: application/json' -d '{"url":"http://localhost:8312/index.html"}' > /dev/null
+            t=$(curl -s --noproxy '*' -m 20 "http://localhost:4446/session/$id/source" | grep -c hello312); curl -s --noproxy '*' -m 10 -X DELETE "http://localhost:4446/session/$id" > /dev/null; fi
+          echo "::notice::QA312 screencapture=$r size=[$sz] safaridriver_enable=$e session=$([ -n "$id" ] && echo yes || echo no) page_ok=$t secs=$(( $(date +%s) - a )) chrome=$(ls -d '/Applications/Google Chrome.app' 2>/dev/null | wc -l | xargs)"
+          [ -z "$id" ] && echo "$s" | cut -c1-400
+          exit 0
