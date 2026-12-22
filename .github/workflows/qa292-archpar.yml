@@ -1,0 +1,56 @@
+name: qa292-archpar
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - name: make app
+        run: |
+          P=/tmp/a292; rm -rf "$P"; mkdir -p "$P/App" "$P/Tests" && cd "$P"
+          printf 'import SwiftUI\n@main struct A292App: App { var body: some Scene { WindowGroup { Text("QA292") } } }\nfunc add292(_ a: Int, _ b: Int) -> Int { a + b }\n' > App/A.swift
+          for i in 1 2 3 4; do printf 'import XCTest\n@testable import A292\nfinal class T%dTests: XCTestCase {\n  func testSlow() { Thread.sleep(forTimeInterval: 8); XCTAssertEqual(add292(%d, 1), %d) }\n}\n' $i $i $((i+1)) > Tests/T$i.swift; done
+          cat > project.yml <<'YML'
+          name: A292
+          settings:
+            GENERATE_INFOPLIST_FILE: YES
+          targets:
+            A292:
+              type: application
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [App]
+              settings:
+                PRODUCT_BUNDLE_IDENTIFIER: dev.qa.a292
+              scheme:
+                testTargets:
+                  - name: A292Tests
+                    parallelizable: true
+            A292Tests:
+              type: bundle.unit-test
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Tests]
+              dependencies:
+                - target: A292
+          YML
+          xcodegen generate > /tmp/gen.log 2>&1 || { cat /tmp/gen.log; exit 1; }
+      - name: unsigned archive
+        run: |
+          cd /tmp/a292; a=$(date +%s)
+          xcodebuild archive -scheme A292 -destination 'generic/platform=iOS' -archivePath /tmp/a292/A.xcarchive CODE_SIGNING_ALLOWED=NO > /tmp/ar.log 2>&1; r=$?; b=$(date +%s)
+          [ $r -ne 0 ] && tail -20 /tmp/ar.log
+          echo "::notice::QA292 archive rc=$r secs=$((b-a)) app=$(ls A.xcarchive/Products/Applications 2>/dev/null) dsym=$(ls A.xcarchive/dSYMs 2>/dev/null | tr '\n' ' ')"
+          exit $r
+      - name: parallel tests
+        run: |
+          cd /tmp/a292
+          xcodebuild build-for-testing -scheme A292 -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO > /tmp/bt.log 2>&1 || { tail -20 /tmp/bt.log; exit 1; }
+          one() { local a=$(date +%s); xcodebuild test-without-building -scheme A292 -destination 'platform=iOS Simulator,name=iPhone 17' "$@" > /tmp/t.log 2>&1; local r=$?; echo "rc=$r secs=$(( $(date +%s)-a )) passed=$(grep -c "passed (\|passed on" /tmp/t.log)"; [ $r -ne 0 ] && tail -20 /tmp/t.log >&2; return $r; }
+          s=$(one -parallel-testing-enabled NO); r1=$?
+          p=$(one -parallel-testing-enabled YES -parallel-testing-worker-count 2); r2=$?
+          echo "::notice::QA292 serial=[$s] parallel2=[$p] cpus=$(sysctl -n hw.ncpu) mem_gb=$(( $(sysctl -n hw.memsize)/1073741824 )) mac=[$(sysctl -n machdep.cpu.brand_string)]"
+          [ $r1 -eq 0 ] && [ $r2 -eq 0 ]
