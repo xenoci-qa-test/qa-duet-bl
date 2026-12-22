@@ -1,0 +1,37 @@
+name: qa293-preboot
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  b:
+    name: boot ${{ matrix.when }}
+    strategy:
+      fail-fast: false
+      matrix:
+        when: [late, early]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          T0=$(date +%s)
+          UDID=$(xcrun simctl list devices available | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}')
+          [ -n "$UDID" ] || { echo "::notice::QA293 no iPhone 17"; exit 4; }
+          echo "state_at_start=$(xcrun simctl list devices | grep "$UDID" | grep -oE '\((Booted|Shutdown)\)')"
+          if [ "${{ matrix.when }}" = early ]; then xcrun simctl boot "$UDID"; fi
+          P=/tmp/p293; rm -rf "$P"; mkdir -p "$P/Sources/Calc293" "$P/Tests/Calc293Tests" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc293", platforms: [.iOS(.v17)],
+            targets: [.target(name: "Calc293"), .testTarget(name: "Calc293Tests", dependencies: ["Calc293"])])
+          PKG
+          for i in $(seq 1 300); do printf 'public func f%d(_ a: Int) -> Int { (0..<a).map { $0 * %d }.filter { $0 %% 2 == 0 }.reduce(0, +) }\n' $i $i > Sources/Calc293/F$i.swift; done
+          printf 'import XCTest\nimport Calc293\nfinal class AddTests: XCTestCase { func testF() { XCTAssertEqual(f1(3), 2) } }\n' > Tests/Calc293Tests/AddTests.swift
+          S=Calc293; xcodebuild -list > /tmp/list.txt 2>/dev/null; grep -q 'Calc293-Package' /tmp/list.txt && S=Calc293-Package
+          a=$(date +%s); xcodebuild build-for-testing -scheme "$S" -destination "id=$UDID" > /tmp/b.log 2>&1; br=$?; b=$(date +%s)
+          [ $br -ne 0 ] && tail -20 /tmp/b.log
+          xcodebuild test-without-building -scheme "$S" -destination "id=$UDID" > /tmp/t.log 2>&1; tr=$?; c=$(date +%s)
+          [ $tr -ne 0 ] && tail -20 /tmp/t.log
+          echo "::notice::QA293 ${{ matrix.when }} build_rc=$br build_secs=$((b-a)) test_rc=$tr test_secs=$((c-b)) total_secs=$((c-T0)) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          [ $br -eq 0 ] && [ $tr -eq 0 ]
