@@ -1,0 +1,35 @@
+name: qa290-prettywhy
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash
+jobs:
+  t:
+    name: pretty ${{ matrix.out }}
+    strategy:
+      fail-fast: false
+      matrix:
+        out: [plain, beautify, beautify_gha]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: make package
+        run: |
+          P=/tmp/p290; rm -rf "$P"; mkdir -p "$P/Sources/Calc290" "$P/Tests/Calc290Tests" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc290",
+            targets: [.target(name: "Calc290"), .testTarget(name: "Calc290Tests", dependencies: ["Calc290"])])
+          PKG
+          echo 'public func add290(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/Calc290/Calc.swift
+          printf 'import XCTest\nimport Calc290\nfinal class AddTests: XCTestCase {\n  func testAdd() { XCTAssertEqual(add290(2, 2), 5, "QA290 expected 5") }\n}\n' > Tests/Calc290Tests/AddTests.swift
+      - name: run tests
+        run: |
+          cd /tmp/p290
+          S=Calc290; if xcodebuild -list 2>/dev/null | grep 'Calc290-Package' >/dev/null; then S=Calc290-Package; fi
+          case "${{ matrix.out }}" in
+            plain) xcodebuild test -scheme "$S" -destination 'platform=macOS' ;;
+            beautify) xcodebuild test -scheme "$S" -destination 'platform=macOS' | xcbeautify ;;
+            beautify_gha) xcodebuild test -scheme "$S" -destination 'platform=macOS' | xcbeautify --renderer github-actions ;;
+          esac
