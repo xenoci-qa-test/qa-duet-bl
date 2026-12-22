@@ -1,0 +1,26 @@
+name: qa283-jobname
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  fixed:
+    name: same name
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa283_marker" 2>/dev/null || echo none)
+          echo "fixed_run${GITHUB_RUN_NUMBER}" > "$D/qa283_marker"
+          echo "::notice::QA283 fixed run=$GITHUB_RUN_NUMBER prev=$prev runner=$RUNNER_NAME"
+  renamed:
+    name: name ${{ github.run_number }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa283_marker" 2>/dev/null || echo none)
+          echo "renamed_run${GITHUB_RUN_NUMBER}" > "$D/qa283_marker"
+          echo "::notice::QA283 renamed run=$GITHUB_RUN_NUMBER prev=$prev runner=$RUNNER_NAME"
