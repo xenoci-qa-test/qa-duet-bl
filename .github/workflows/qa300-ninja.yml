@@ -1,0 +1,37 @@
+name: qa300-ninja
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  n:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew install ninja make > /tmp/brew.log 2>&1; echo "brew rc=$?"
+          cat > /tmp/n300.py <<'PY'
+          import os, subprocess, time
+          def check(base, tool):
+              d = os.path.join(base, "n300-" + tool); subprocess.run(["rm", "-rf", d]); os.makedirs(d)
+              with open(d + "/build.ninja", "w") as f: f.write("rule c\n  command = cp in.txt out.txt\nbuild out.txt: c in.txt\n")
+              with open(d + "/Makefile", "w") as f: f.write("out.txt: in.txt\n\tcp in.txt out.txt\n")
+              stale = 0; bad = 0; n = 15
+              for i in range(n):
+                  while time.time() % 1 > 0.3: time.sleep(0.01)
+                  for w in ("old", "new"):
+                      with open(d + "/in.txt", "w") as f: f.write("%s%d" % (w, i))
+                      if subprocess.run([tool, "-C", d], capture_output=True).returncode: bad += 1
+                  if open(d + "/out.txt").read() != "new%d" % i: stale += 1
+                  time.sleep(0.4)
+              return "stale=%d/%d err=%d" % (stale, n, bad)
+          ws = os.environ["GITHUB_WORKSPACE"]
+          print(" ".join("%s: ws[%s] tmp[%s]" % (t, check(ws, t), check("/tmp", t)) for t in ("ninja", "gmake")))
+          PY
+          r=$(python3 /tmp/n300.py 2>&1 | tail -1)
+          fs=$(diskutil info "$(df "$GITHUB_WORKSPACE/." | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs)
+          echo "::notice::QA300 run=$GITHUB_RUN_NUMBER $r fs_ws=[$fs]"
