@@ -29,7 +29,7 @@ jobs:
           mkdir -p "$P/App" && cd "$P"
           echo 'import SnapKit; public let x287 = 1' > App/A.swift
           printf 'name: P287\ntargets:\n  P287:\n    type: framework\n    platform: iOS\n    deploymentTarget: "17.0"\n    sources: [App]\n    settings:\n      GENERATE_INFOPLIST_FILE: YES\n' > project.yml
-          printf 'platform :ios, "17.0"\nuse_frameworks!\ntarget "P287" do\n  pod "SnapKit"\nend\n' > Podfile
+          printf 'platform :ios, "17.0"\nuse_frameworks!\ntarget "P287" do\n  pod "SnapKit"\nend\npost_install do |i|\n  i.pods_project.targets.each { |t| t.build_configurations.each { |c| c.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "17.0" } }\nend\n' > Podfile
           xcodegen generate > /tmp/gen.log 2>&1 || { cat /tmp/gen.log; exit 1; }
           a=$(date +%s); pod install > /tmp/pod.log 2>&1; pr=$?; b=$(date +%s)
           [ $pr -ne 0 ] && { tail -20 /tmp/pod.log; echo "::notice::QA287 pod rc=$pr"; exit $pr; }
