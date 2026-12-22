@@ -1,0 +1,31 @@
+name: qa272-failline
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: make package
+        run: |
+          P=/tmp/ft272; rm -rf "$P"; mkdir -p "$P/Sources/Calc272" "$P/Tests/Calc272Tests" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc272",
+            targets: [.target(name: "Calc272"), .testTarget(name: "Calc272Tests", dependencies: ["Calc272"])])
+          PKG
+          echo 'public func add272(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/Calc272/Calc.swift
+          cat > Tests/Calc272Tests/CalcTests.swift <<'SW'
+          import XCTest
+          @testable import Calc272
+          final class CalcTests: XCTestCase {
+            func testAddsTwoAndTwo() { XCTAssertEqual(add272(2, 2), 5, "QA272 expected 5") }
+            func testAddsOne() { XCTAssertEqual(add272(1, 1), 3, "QA272 expected 3") }
+            func testAddsZero() { XCTAssertEqual(add272(0, 3), 3) }
+          }
+          SW
+      - name: run tests
+        run: cd /tmp/ft272 && swift test
