@@ -1,0 +1,26 @@
+name: qa291-inner
+on:
+  workflow_call:
+    inputs:
+      who:
+        type: string
+        required: true
+    outputs:
+      seen:
+        value: ${{ jobs.inner.outputs.seen }}
+jobs:
+  inner:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    outputs:
+      seen: ${{ steps.s.outputs.seen }}
+    steps:
+      - id: s
+        shell: bash {0}
+        run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa291_marker" 2>/dev/null || echo none)
+          echo "${{ inputs.who }}_run${GITHUB_RUN_NUMBER}" > "$D/qa291_marker"
+          echo "seen=$prev" >> "$GITHUB_OUTPUT"
+          echo "### QA291 ${{ inputs.who }} saw $prev" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::QA291 ${{ inputs.who }} run=$GITHUB_RUN_NUMBER prev=$prev job=$GITHUB_JOB runner=$RUNNER_NAME"
