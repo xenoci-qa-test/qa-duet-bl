@@ -1,0 +1,19 @@
+name: qa291-reuse
+on: workflow_dispatch
+jobs:
+  first:
+    uses: ./.github/workflows/qa291-inner.yml
+    with:
+      who: first
+  second:
+    needs: first
+    uses: ./.github/workflows/qa291-inner.yml
+    with:
+      who: second
+  last:
+    needs: [first, second]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash {0}
+        run: echo "::notice::QA291 last run=$GITHUB_RUN_NUMBER first_saw=${{ needs.first.outputs.seen }} second_saw=${{ needs.second.outputs.seen }}"
