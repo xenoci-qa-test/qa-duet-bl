@@ -1,0 +1,28 @@
+name: qa274-wsbuild
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  b:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          P="$GITHUB_WORKSPACE/pkg274"; mkdir -p "$P/Sources/Hb274" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+            name: "Hb274",
+            dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0")],
+            targets: [.executableTarget(name: "Hb274", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])]
+          )
+          PKG
+          printf 'import ArgumentParser\n@main struct Hb274: ParsableCommand { func run() { print("ok") } }\n' > Sources/Hb274/App.swift
+          a=$(date +%s); swift build > /tmp/b274.log 2>&1; rc=$?; b=$(date +%s)
+          kind=none; [ -d .build ] && kind=dir; [ -L .build ] && kind=link
+          compiled=$(grep -c 'Compiling' /tmp/b274.log); fetched=$(grep -cE 'Fetching|Fetched' /tmp/b274.log)
+          tail -5 /tmp/b274.log
+          echo "::notice::QA274 run=$GITHUB_RUN_NUMBER rc=$rc secs=$((b-a)) build_dir=$kind compile_lines=$compiled fetch_lines=$fetched mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          exit $rc
