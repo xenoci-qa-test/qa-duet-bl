@@ -1,0 +1,17 @@
+name: qa275-overlap
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  o:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa275_marker" 2>/dev/null || echo none)
+          echo "::notice::QA275 run=$GITHUB_RUN_NUMBER start=$(date -u +%H:%M:%S) prev=$prev runner=$RUNNER_NAME"
+          echo "run${GITHUB_RUN_NUMBER}" > "$D/qa275_marker"
+          sleep 120
+          echo "::notice::QA275 run=$GITHUB_RUN_NUMBER end=$(date -u +%H:%M:%S)"
