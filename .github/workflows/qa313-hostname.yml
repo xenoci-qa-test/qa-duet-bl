@@ -1,0 +1,25 @@
+name: qa313-hostname
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  h:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          cd /tmp; H=$(hostname)
+          echo "::notice::QA313 dotlocal=$(echo "$H" | grep -c '\.local$') same_as_LocalHostName=$([ "${H%.local}" = "$(scutil --get LocalHostName 2>/dev/null)" ] && echo yes || echo no) in_etc_hosts=$(grep -cw -- "$H" /etc/hosts) java=$(command -v java > /dev/null && /usr/libexec/java_home > /dev/null 2>&1 && echo yes || echo no) JAVA_HOME_set=$([ -n "$JAVA_HOME" ] && echo yes || echo no)"
+          J=java; [ -n "$JAVA_HOME" ] && J="$JAVA_HOME/bin/java"
+          echo 'public class L { public static void main(String[] a) throws Exception { try { System.out.println("ok " + (java.net.InetAddress.getLocalHost() != null)); } catch (Exception e) { System.out.println(e.getClass().getSimpleName()); } } }' > L.java
+          m() { a=$(python3 -c 'import time; print(time.time())'); n="$1"; shift; o=$(perl -e 'alarm 45; exec @ARGV' "$@" 2>&1 | tail -1 | cut -c1-60); r=$(python3 -c "import time; print(round(time.time()-$a, 1))"); echo "$n=${r}s($o)"; }
+          all() {
+            echo "$(m python python3 -c 'import socket,sys
+          try: print(len(socket.getaddrinfo(sys.argv[1], 80)) > 0)
+          except Exception as e: print(type(e).__name__)' "$H") $(m python_v4 python3 -c 'import socket,sys
+          try: print(len(socket.gethostbyname(sys.argv[1])) > 0)
+          except Exception as e: print(type(e).__name__)' "$H") $(m node node -e 'require("dns").lookup(process.argv[1],e=>console.log(e?e.code:"ok"))' "$H") $(m ruby ruby -rsocket -e 'begin; Addrinfo.getaddrinfo(ARGV[0], 80); puts "ok"; rescue => e; puts e.class; end' "$H") $(m java $J L.java)"; }
+          echo "::notice::QA313 before $(all)"
+          echo "127.0.0.1 $H" | sudo tee -a /etc/hosts > /dev/null; echo "::1 $H" | sudo tee -a /etc/hosts > /dev/null
+          echo "::notice::QA313 after_hosts $(all)"
