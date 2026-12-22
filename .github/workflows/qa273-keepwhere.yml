@@ -1,0 +1,28 @@
+name: qa273-keepwhere
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  k:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          out=""
+          mark() {
+            local n="$1" d="$2" prev
+            mkdir -p "$d" 2>/dev/null
+            prev=$(cat "$d/qa273_marker" 2>/dev/null || echo none)
+            if echo "run${GITHUB_RUN_NUMBER}" 2>/dev/null > "$d/qa273_marker"; then out="$out $n=$prev"; else out="$out $n=nowrite"; fi
+          }
+          mark workspace "$GITHUB_WORKSPACE"
+          mark parent "$GITHUB_WORKSPACE/.."
+          mark ws_build "$GITHUB_WORKSPACE/.build"
+          mark ws_pods "$GITHUB_WORKSPACE/Pods"
+          mark ws_node "$GITHUB_WORKSPACE/node_modules"
+          mark derived "$HOME/Library/Developer/Xcode/DerivedData"
+          mark spm "$HOME/Library/Caches/org.swift.swiftpm"
+          mark pods "$HOME/Library/Caches/CocoaPods"
+          mark npm "$HOME/.npm"
+          echo "::notice::QA273 run=$GITHUB_RUN_NUMBER$out runner=$RUNNER_NAME"
