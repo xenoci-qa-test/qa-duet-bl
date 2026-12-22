@@ -1,0 +1,18 @@
+name: qa295-xc261
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  x:
+    name: xcode ${{ matrix.v }}
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ["26.1", "26.4.1"]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.v }}.app"; r=$?
+          echo "::notice::QA295 want=${{ matrix.v }} select_rc=$r got=[$(xcodebuild -version 2>&1 | xargs)] path=$(xcode-select -p) installed=[$(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')] runner=$RUNNER_NAME"
