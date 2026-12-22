@@ -1,0 +1,21 @@
+name: qa282-rerun
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  good:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "::notice::QA282 good attempt=$GITHUB_RUN_ATTEMPT runner=$RUNNER_NAME"
+  flaky:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa282_marker" 2>/dev/null || echo none)
+          echo "run${GITHUB_RUN_NUMBER}_try${GITHUB_RUN_ATTEMPT}" > "$D/qa282_marker"
+          echo "::notice::QA282 flaky attempt=$GITHUB_RUN_ATTEMPT prev=$prev runner=$RUNNER_NAME"
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then echo "QA282 fails on attempt 1 on purpose"; exit 1; fi
