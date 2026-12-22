@@ -1,0 +1,23 @@
+name: qa296-xcspread
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  x:
+    name: spread ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          out=""
+          for v in [REDACTED-PAN]; do
+            p="/Applications/Xcode_$v.app/Contents/Developer"
+            if [ -d "$p" ]; then g=$(DEVELOPER_DIR="$p" xcodebuild -version 2>/dev/null | head -1 | cut -d' ' -f2); else g=missing; fi
+            out="$out $v=>$g"
+          done
+          echo "::notice::QA296 n=${{ matrix.n }}$out mac=[$(sysctl -n machdep.cpu.brand_string)] mem=$(( $(sysctl -n hw.memsize)/1073741824 )) runner=$RUNNER_NAME"
