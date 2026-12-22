@@ -1,0 +1,37 @@
+name: qa305-whykinds
+on: workflow_dispatch
+jobs:
+  k:
+    name: why ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [sign, link, dest, resolve, script]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          rm -rf "$RUNNER_TEMP/a305"; mkdir -p "$RUNNER_TEMP/a305/App"; cd "$RUNNER_TEMP/a305"
+          cat > App/App.swift <<'SW'
+          import SwiftUI
+          @main struct App305: App { var body: some Scene { WindowGroup { Text("hi") } } }
+          SW
+          if [ "$MODE" = link ]; then printf '@_silgen_name("qa305_missing_function") func missing()\nfunc callMissing() { missing() }\nlet keep: () -> Void = callMissing\n' > App/Missing.swift; fi
+          {
+            echo "name: App305"
+            if [ "$MODE" = resolve ]; then printf 'packages:\n  Collections:\n    url: https://github.com/apple/swift-collections\n    exactVersion: 999.0.0\n'; fi
+            printf 'targets:\n  App305:\n    type: application\n    platform: iOS\n    deploymentTarget: "17.0"\n    sources: [App]\n'
+            printf '    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: dev.example.app305\n        GENERATE_INFOPLIST_FILE: YES\n'
+            if [ "$MODE" = resolve ]; then printf '    dependencies:\n      - package: Collections\n'; fi
+            if [ "$MODE" = script ]; then printf '    preBuildScripts:\n      - name: Lint\n        basedOnDependencyAnalysis: false\n        script: |\n          echo "error: QA305 lint found 3 problems"\n          exit 1\n'; fi
+          } > project.yml
+          xcodegen generate -q
+      - if: matrix.mode == 'sign'
+        run: xcodebuild -project "$RUNNER_TEMP/a305/App305.xcodeproj" -scheme App305 -destination generic/platform=iOS build
+      - if: matrix.mode == 'dest'
+        run: xcodebuild -project "$RUNNER_TEMP/a305/App305.xcodeproj" -scheme App305 -destination 'platform=iOS Simulator,name=iPhone 99' build
+      - if: matrix.mode == 'link' || matrix.mode == 'resolve' || matrix.mode == 'script'
+        run: xcodebuild -project "$RUNNER_TEMP/a305/App305.xcodeproj" -scheme App305 -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
