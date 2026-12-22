@@ -1,0 +1,24 @@
+name: qa277-bigcheckout
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          perl -MTime::HiRes=time -e 'printf "%.0f", time*1000' > /tmp/t277
+          before=absent; [ -d "$GITHUB_WORKSPACE/big/.git" ] && before=present
+          echo "$before" > /tmp/b277
+      - uses: actions/checkout@v4
+        with:
+          repository: realm/realm-swift
+          path: big
+          fetch-depth: 0
+          clean: false
+      - run: |
+          now=$(perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'); t0=$(cat /tmp/t277)
+          cd "$GITHUB_WORKSPACE/big"
+          echo "::notice::QA277 run=$GITHUB_RUN_NUMBER before=$(cat /tmp/b277) checkout_ms=$((now-t0)) git_kb=$(du -sk .git | cut -f1) files=$(git ls-files | wc -l | tr -d ' ') mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
