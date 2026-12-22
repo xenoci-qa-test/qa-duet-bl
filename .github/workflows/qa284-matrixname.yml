@@ -1,0 +1,21 @@
+name: qa284-matrixname
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    name: test ${{ matrix.leg }}
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [x, y]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa284_marker" 2>/dev/null || echo none)
+          echo "${{ matrix.leg }}_run${GITHUB_RUN_NUMBER}" > "$D/qa284_marker"
+          sleep 15
+          echo "::notice::QA284 run=$GITHUB_RUN_NUMBER leg=${{ matrix.leg }} prev=$prev runner=$RUNNER_NAME"
