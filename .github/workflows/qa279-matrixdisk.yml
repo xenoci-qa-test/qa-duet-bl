@@ -1,0 +1,20 @@
+name: qa279-matrixdisk
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [x, y, z]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa279_marker" 2>/dev/null || echo none)
+          echo "${{ matrix.leg }}_run${GITHUB_RUN_NUMBER}" > "$D/qa279_marker"
+          sleep 20
+          echo "::notice::QA279 run=$GITHUB_RUN_NUMBER leg=${{ matrix.leg }} prev=$prev t=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
