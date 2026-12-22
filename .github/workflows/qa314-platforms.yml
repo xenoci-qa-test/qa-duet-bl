@@ -1,0 +1,33 @@
+name: qa314-platforms
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          mkdir -p /tmp/p314/Sources/P314 && cd /tmp/p314
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "P314", platforms: [.iOS(.v17), .watchOS(.v10), .tvOS(.v17), .visionOS(.v1), .macOS(.v14)], products: [.library(name: "P314", targets: ["P314"])], targets: [.target(name: "P314")])\n' > Package.swift
+          printf 'import SwiftUI\npublic struct V: View { public init() {} ; public var body: some View { Text("hi") } }\n' > Sources/P314/V.swift
+          for p in 'iOS' 'watchOS Simulator' 'watchOS' 'tvOS Simulator' 'visionOS Simulator' 'visionOS'; do
+            a=$(date +%s); xcodebuild build -quiet -scheme P314 -destination "generic/platform=$p" -derivedDataPath /tmp/dd314 > b.log 2>&1; r=$?
+            echo "::notice::QA314 $p rc=$r secs=$(( $(date +%s) - a )) $([ $r -ne 0 ] && grep -m1 -E 'error:' b.log | cut -c1-220)"
+          done
+          echo "::notice::QA314 runtimes=[$(xcrun simctl list runtimes | grep -oE '^(iOS|watchOS|tvOS|visionOS) [0-9.]+' | tr '\n' ',')]"
+      - run: |
+          cd /tmp/p314; printf '#include <metal_stdlib>\nusing namespace metal;\nkernel void dbl(device float* d [[buffer(0)]], uint i [[thread_position_in_grid]]) { d[i] *= 2; }\n' > k.metal
+          a=$(date +%s); xcrun metal -c k.metal -o k.air > m.log 2>&1 && xcrun metallib k.air -o k.metallib >> m.log 2>&1; r=$?
+          echo "::notice::QA314 metal rc=$r secs=$(( $(date +%s) - a )) $([ $r -ne 0 ] && grep -m1 -iE 'error|download' m.log | cut -c1-220)"
+          cat > g.swift <<'SW'
+          import Metal
+          guard let d = MTLCreateSystemDefaultDevice() else { print("no gpu"); exit(0) }
+          let lib = try d.makeLibrary(source: "#include <metal_stdlib>\nusing namespace metal;\nkernel void dbl(device float* d [[buffer(0)]], uint i [[thread_position_in_grid]]) { d[i] *= 2; }", options: nil)
+          let p = try d.makeComputePipelineState(function: lib.makeFunction(name: "dbl")!)
+          let b = d.makeBuffer(bytes: [Float(3), 4], length: 8)!, c = d.makeCommandQueue()!.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
+          e.setComputePipelineState(p); e.setBuffer(b, offset: 0, index: 0); e.dispatchThreads(MTLSize(width: 2, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1)); e.endEncoding(); c.commit(); c.waitUntilCompleted()
+          let f = b.contents().bindMemory(to: Float.self, capacity: 2); print(d.name, "status", c.status.rawValue, "out", f[0], f[1])
+          SW
+          swiftc g.swift -o g > g.log 2>&1; echo "::notice::QA314 gpu build=$? run=[$(./g 2>&1 | tail -1 | cut -c1-160)] coremlc=$(xcrun -f coremlc > /dev/null 2>&1; echo $?)"; head -5 g.log
