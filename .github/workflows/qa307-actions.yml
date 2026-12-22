@@ -1,0 +1,44 @@
+name: qa307-actions
+on: workflow_dispatch
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          rm -rf d307 act307; mkdir -p d307/sub act307/comp act307/js
+          for n in b a C 가나 각 z9 z10 _x; do echo "data $n" > "d307/$n.txt"; done
+          for i in $(seq 1 40); do echo "$i" > "d307/sub/f$i.txt"; done
+          cat > act307/comp/action.yml <<'A'
+          name: comp
+          inputs: { text: { required: true } }
+          outputs: { out: { value: "@{{ steps.s.outputs.out }}" } }
+          runs:
+            using: composite
+            steps:
+              - id: s
+                shell: bash
+                env: { T: "@{{ inputs.text }}" }
+                run: |
+                  { echo "out<<EOX"; echo "$T"; echo "둘째 줄"; echo EOX; } >> "$GITHUB_OUTPUT"
+                  { echo "ENV307<<EOX"; echo "한글 값"; echo "line 2"; echo EOX; } >> "$GITHUB_ENV"
+                  mkdir -p "$RUNNER_TEMP/bin 307"; printf '#!/bin/sh\necho tool307 ok\n' > "$RUNNER_TEMP/bin 307/tool307"; chmod +x "$RUNNER_TEMP/bin 307/tool307"
+                  echo "$RUNNER_TEMP/bin 307" >> "$GITHUB_PATH"
+          A
+          sed -i '' 's/@{{/$\{\{/' act307/comp/action.yml
+          printf 'name: js\nruns: { using: node24, main: main.js, post: post.js }\n' > act307/js/action.yml
+          echo 'require("fs").appendFileSync(process.env.GITHUB_STATE, "k=상태307\n")' > act307/js/main.js
+          echo 'console.log("::notice::QA307 post state=" + process.env.STATE_k)' > act307/js/post.js
+      - id: c
+        uses: ./act307/comp
+        with:
+          text: 첫 줄 😀
+      - uses: ./act307/js
+      - env:
+          OUT: ${{ steps.c.outputs.out }}
+          HASH: ${{ hashFiles('d307/**') }}
+          SUB: ${{ hashFiles('d307/sub/*.txt') }}
+        run: |
+          echo "| 항목 | 값 |" >> "$GITHUB_STEP_SUMMARY"
+          fs=$(diskutil info "$(df "$GITHUB_WORKSPACE/." | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs)
+          echo "::notice::QA307 run=$GITHUB_RUN_NUMBER out=[$(echo "$OUT" | tr '\n' '|')] env=[$(echo "$ENV307" | tr '\n' '|')] tool=[$(tool307)] hash=${HASH:0:12} sub=${SUB:0:12} fs_ws=[$fs]"
