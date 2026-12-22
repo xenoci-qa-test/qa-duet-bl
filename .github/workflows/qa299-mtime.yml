@@ -1,0 +1,35 @@
+name: qa299-mtime
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: |
+          cat > /tmp/m299.py <<'PY'
+          import os, subprocess, time
+          def check(base):
+              d = os.path.join(base, "m299"); subprocess.run(["rm", "-rf", d]); os.makedirs(d)
+              with open(d + "/Makefile", "w") as f: f.write("out.txt: in.txt\n\tcp in.txt out.txt\n")
+              stale = 0; frac = 0
+              for i in range(20):
+                  while time.time() % 1 > 0.3: time.sleep(0.01)
+                  with open(d + "/in.txt", "w") as f: f.write("old%d" % i)
+                  subprocess.run(["make", "-s", "-C", d], capture_output=True)
+                  with open(d + "/in.txt", "w") as f: f.write("new%d" % i)
+                  if os.stat(d + "/in.txt").st_mtime_ns % 1000000000: frac += 1
+                  subprocess.run(["make", "-s", "-C", d], capture_output=True)
+                  if open(d + "/out.txt").read() != "new%d" % i: stale += 1
+                  time.sleep(0.4)
+              return "stale=%d/20 subsecond=%d/20" % (stale, frac)
+          print("ws[%s] tmp[%s]" % (check(os.environ["GITHUB_WORKSPACE"]), check("/tmp")))
+          PY
+          r=$(python3 /tmp/m299.py 2>&1 | tail -1)
+          fs=$(diskutil info "$(df "$GITHUB_WORKSPACE/." | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs)
+          echo "::notice::QA299 run=$GITHUB_RUN_NUMBER $r fs_ws=[$fs] make=[$(make --version | head -1)] runner=$RUNNER_NAME"
