@@ -1,0 +1,24 @@
+name: qa294-simtail
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  e:
+    name: end ${{ matrix.end }}
+    strategy:
+      fail-fast: false
+      matrix:
+        end: [leave, shutdown, nosim]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          echo "::notice::QA294 ${{ matrix.end }} begin=$(date -u +%H:%M:%S)"
+          if [ "${{ matrix.end }}" = nosim ]; then sleep 20; else
+            UDID=$(xcrun simctl list devices available | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}')
+            a=$(date +%s); xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" > /dev/null; b=$(date +%s)
+            echo "boot_secs=$((b-a))"
+            if [ "${{ matrix.end }}" = shutdown ]; then xcrun simctl shutdown all; echo "shutdown_secs=$(( $(date +%s)-b ))"; fi
+          fi
+          echo "::notice::QA294 ${{ matrix.end }} finish=$(date -u +%H:%M:%S) runner=$RUNNER_NAME"
