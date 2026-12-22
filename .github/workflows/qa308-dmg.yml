@@ -1,0 +1,35 @@
+name: qa308-dmg
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  d:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/w308"; rm -rf "$W"; A="$W/root/App308.app"; mkdir -p "$A/Contents/MacOS"; cd "$W"
+          echo 'print("app308 ok")' > main.swift
+          for a in arm64 x86_64; do swiftc -target $a-apple-macos14.0 main.swift -o app-$a || exit 2; done
+          lipo -create app-arm64 app-x86_64 -output "$A/Contents/MacOS/App308"
+          plutil -create xml1 "$A/Contents/Info.plist"
+          for kv in CFBundleExecutable=App308 CFBundleIdentifier=dev.example.app308 CFBundleName=App308 CFBundlePackageType=APPL CFBundleShortVersionString=1.0 CFBundleVersion=1; do plutil -insert "${kv%%=*}" -string "${kv#*=}" "$A/Contents/Info.plist"; done
+          codesign -s - --force --options runtime "$A"; s=$?; codesign --verify --deep --strict "$A"; v=$?
+          echo "::notice::QA308 archs=[$(lipo -archs "$A/Contents/MacOS/App308")] sign=$s verify=$v run=[$("$A/Contents/MacOS/App308")] x86=[$(arch -x86_64 "$A/Contents/MacOS/App308" 2>&1 | head -1 | cut -c1-80)] notarytool=$(xcrun -f notarytool > /dev/null 2>&1; echo $?) stapler=$(xcrun -f stapler > /dev/null 2>&1; echo $?)"
+      - run: |
+          cd "$RUNNER_TEMP/w308"; bad=0; a=$(date +%s)
+          for i in 1 2 3 4 5 6; do hdiutil create -quiet -volname "App308 $i" -srcfolder root -ov -format UDZO "d$i.dmg" 2>> hd.err || bad=$((bad+1)); done
+          b=$(date +%s); tail -5 hd.err
+          m=$(hdiutil attach -nobrowse -readonly d1.dmg | awk -F'\t' '/Volumes/ {print $NF}'); r=$("$m/App308.app/Contents/MacOS/App308"); codesign --verify --strict "$m/App308.app"; v=$?
+          hdiutil detach -quiet "$m"; echo "::notice::QA308 hdiutil failed=$bad/6 secs=$((b-a)) mounted_run=[$r] verify=$v detach=$?"
+      - run: |
+          cd "$RUNNER_TEMP/w308"; HOMEBREW_NO_AUTO_UPDATE=1 brew install create-dmg > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          a=$(date +%s); perl -e 'alarm 100; exec @ARGV' create-dmg --volname App308 --window-size 500 300 --icon App308.app 120 120 --app-drop-link 360 120 pretty.dmg root > cd.log 2>&1; r=$?; b=$(date +%s)
+          [ $r -ne 0 ] && tail -15 cd.log
+          echo "::notice::QA308 create-dmg rc=$r secs=$((b-a)) size=$(stat -f %z pretty.dmg 2>/dev/null) left_volumes=[$(ls /Volumes | tr '\n' ' ')]"
+      - run: |
+          cd "$RUNNER_TEMP/w308"; pkgbuild --component root/App308.app --install-location /Applications c.pkg > p.log 2>&1; r=$?
+          productbuild --package c.pkg App308.pkg >> p.log 2>&1; q=$?; sudo installer -pkg App308.pkg -target / >> p.log 2>&1; i=$?
+          [ $((r+q+i)) -ne 0 ] && tail -8 p.log
+          echo "::notice::QA308 pkgbuild=$r productbuild=$q install=$i installed_run=[$(/Applications/App308.app/Contents/MacOS/App308 2>&1 | head -1)]"
