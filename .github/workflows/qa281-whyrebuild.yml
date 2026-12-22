@@ -1,0 +1,37 @@
+name: qa281-whyrebuild
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  sim:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: |
+          ms() { perl -MTime::HiRes=time -e 'printf "%.0f", time*1000'; }
+          P="$GITHUB_WORKSPACE/p281"; DD="$HOME/Library/Developer/Xcode/DerivedData"; kept=yes
+          if [ ! -f "$P/Package.swift" ]; then
+            kept=no; mkdir -p "$P/Sources/Calc"
+            cat > "$P/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc", platforms: [.iOS(.v17)], targets: [.target(name: "Calc")])
+          SWIFT
+            for i in $(seq 1 60); do printf 'public func f%d(_ a: Int) -> Int { a * %d }\n' $i $i > "$P/Sources/Calc/F$i.swift"; done
+            sleep 2
+          fi
+          cd "$P"
+          mt=$(stat -f '%N %m' Sources/Calc/*.swift Package.swift | md5 | cut -c1-8)
+          ino=$(stat -f '%N %i' Sources/Calc/*.swift | md5 | cut -c1-8)
+          ddkb=$(du -skL "$DD" 2>/dev/null | cut -f1); dirs=$(ls "$DD" 2>/dev/null | grep -c '^p281-')
+          one() {
+            local a=$(ms); xcodebuild -scheme Calc -destination 'generic/platform=iOS Simulator' build > /tmp/b281.log 2>&1; local r=$?; local b=$(ms)
+            echo "rc=$r ms=$((b-a)) compile=$(grep -c '^SwiftCompile\|^CompileSwift' /tmp/b281.log)"
+          }
+          r1=$(one); r2=$(one)
+          echo "::notice::QA281 run=$GITHUB_RUN_NUMBER kept=$kept mtimes=$mt inodes=$ino dd_before_kb=${ddkb:-0} dd_dirs=$dirs first=[$r1] again=[$r2] xcode=[$(xcodebuild -version | xargs)] path=$(pwd -P | md5 | cut -c1-8) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          case "$r1$r2" in *rc=[1-9]*) tail -15 /tmp/b281.log; exit 1;; esac
