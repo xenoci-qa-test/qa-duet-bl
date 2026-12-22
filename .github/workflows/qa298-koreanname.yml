@@ -1,0 +1,48 @@
+name: qa298-koreanname
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  k:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: |
+          cat > /tmp/k298.py <<'PY'
+          import os, subprocess, sys, unicodedata
+          def git(d, *a, inp=None):
+              return subprocess.run(["git", "-C", d, *a], input=inp, capture_output=True)
+          def check(base):
+              d = os.path.join(base, "k298"); subprocess.run(["rm", "-rf", d]); os.makedirs(d)
+              name = unicodedata.normalize("NFC", "\uD55C\uAE00 \uC571.txt")
+              git(d, "init", "-q"); git(d, "config", "user.email", "qa@example.com"); git(d, "config", "user.name", "qa")
+              h = git(d, "hash-object", "-w", "--stdin", inp=b"hi\n").stdout.decode().strip()
+              git(d, "update-index", "--add", "--cacheinfo", "100644,%s,%s" % (h, name))
+              git(d, "commit", "-qm", "x"); git(d, "checkout", "-q", "--", ".")
+              files = [f for f in os.listdir(d) if f != ".git"]
+              form = "none" if not files else ("NFC" if files[0] == name else "NFD" if files[0] == unicodedata.normalize("NFD", name) else "other")
+              dirty = len(git(d, "status", "--porcelain").stdout.splitlines())
+              pre = git(d, "config", "core.precomposeunicode").stdout.decode().strip()
+              return "listed=%s dirty=%d precompose=%s" % (form, dirty, pre)
+          print("ws[%s] tmp[%s]" % (check(os.environ["GITHUB_WORKSPACE"]), check("/tmp")))
+          PY
+          r=$(python3 /tmp/k298.py 2>&1 | tail -1)
+          fs() { diskutil info "$(df "$1" | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs; }
+          echo "::notice::QA298 run=$GITHUB_RUN_NUMBER $r fs_ws=[$(fs "$GITHUB_WORKSPACE/.")] fs_tmp=[$(fs /tmp/.)]"
+      - run: |
+          P="$GITHUB_WORKSPACE/p298/내 앱 폴더"; mkdir -p "$P/Sources/Calc" "$P/Tests/CalcTests" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc", targets: [.target(name: "Calc"), .testTarget(name: "CalcTests", dependencies: ["Calc"])])
+          PKG
+          echo 'public func add(_ a: Int, _ b: Int) -> Int { a + b }' > "Sources/Calc/계산기.swift"
+          printf 'import XCTest\nimport Calc\nfinal class T: XCTestCase { func test더하기() { XCTAssertEqual(add(1, 2), 3) } }\n' > "Tests/CalcTests/시험.swift"
+          a=$(date +%s); swift test > /tmp/s.log 2>&1; r=$?; b=$(date +%s)
+          [ $r -ne 0 ] && tail -20 /tmp/s.log
+          echo "::notice::QA298 run=$GITHUB_RUN_NUMBER swift_test_rc=$r secs=$((b-a)) passed=$(grep -c 'passed (' /tmp/s.log)"
+          exit $r
