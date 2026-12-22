@@ -1,0 +1,26 @@
+name: qa297-submodule
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: date +%s > /tmp/t297
+      - uses: actions/checkout@v4
+        with:
+          repository: google/leveldb
+          path: ldb
+          submodules: recursive
+          clean: false
+      - run: |
+          now=$(date +%s); cd "$GITHUB_WORKSPACE/ldb"
+          echo "::notice::QA297 run=$GITHUB_RUN_NUMBER checkout_secs=$((now-$(cat /tmp/t297))) subs=[$(git submodule status | awk '{print $2}' | tr '\n' ' ')] gtest=$(ls third_party/googletest/CMakeLists.txt 2>/dev/null | wc -l | xargs) lfs=[$(git lfs version 2>&1 | head -1)]"
+      - run: |
+          cd "$GITHUB_WORKSPACE/ldb"; command -v cmake > /dev/null || { echo "::notice::QA297 no cmake"; exit 3; }
+          a=$(date +%s); cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLEVELDB_BUILD_BENCHMARKS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /tmp/c.log 2>&1 && cmake --build build -j "$(sysctl -n hw.ncpu)" > /tmp/m.log 2>&1; r=$?; b=$(date +%s)
+          [ $r -ne 0 ] && { tail -15 /tmp/c.log; tail -25 /tmp/m.log; }
+          echo "::notice::QA297 run=$GITHUB_RUN_NUMBER build_rc=$r build_secs=$((b-a)) compiled=$(grep -c 'Building CXX' /tmp/m.log) path=$(pwd -P | md5 | cut -c1-8)"
+          exit $r
