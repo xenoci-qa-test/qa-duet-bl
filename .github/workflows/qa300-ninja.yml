@@ -6,32 +6,47 @@ defaults:
 jobs:
   n:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 6
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           clean: false
       - run: |
           export HOMEBREW_NO_AUTO_UPDATE=1
-          brew install ninja make > /tmp/brew.log 2>&1; echo "brew rc=$?"
-          cat > /tmp/n300.py <<'PY'
-          import os, subprocess, time
-          def check(base, tool):
-              d = os.path.join(base, "n300-" + tool); subprocess.run(["rm", "-rf", d]); os.makedirs(d)
-              with open(d + "/build.ninja", "w") as f: f.write("rule c\n  command = cp in.txt out.txt\nbuild out.txt: c in.txt\n")
-              with open(d + "/Makefile", "w") as f: f.write("out.txt: in.txt\n\tcp in.txt out.txt\n")
-              stale = 0; bad = 0; n = 15
+          brew install ninja > /tmp/brew.log 2>&1; echo "brew rc=$?"
+          cat > /tmp/n301.py <<'PY'
+          import os, random, subprocess, sys, time
+          bad = 0
+          def run(d, *a):
+              global bad
+              p = subprocess.run(a, cwd=d, capture_output=True, text=True)
+              if p.returncode: bad += 1; print((p.stdout + p.stderr)[-600:], file=sys.stderr)
+              return p.stdout.strip()
+          def put(p, s):
+              os.makedirs(os.path.dirname(p), exist_ok=True)
+              with open(p, "w") as f: f.write(s)
+          def trial(n, edit, build, show):
+              stale = 0
               for i in range(n):
-                  while time.time() % 1 > 0.3: time.sleep(0.01)
-                  for w in ("old", "new"):
-                      with open(d + "/in.txt", "w") as f: f.write("%s%d" % (w, i))
-                      if subprocess.run([tool, "-C", d], capture_output=True).returncode: bad += 1
-                  if open(d + "/out.txt").read() != "new%d" % i: stale += 1
-                  time.sleep(0.4)
-              return "stale=%d/%d err=%d" % (stale, n, bad)
-          ws = os.environ["GITHUB_WORKSPACE"]
-          print(" ".join("%s: ws[%s] tmp[%s]" % (t, check(ws, t), check("/tmp", t)) for t in ("ninja", "gmake")))
+                  time.sleep(random.random())
+                  edit(100 + 2 * i); build(); edit(101 + 2 * i); build()
+                  if show() != "v%d" % (101 + 2 * i): stale += 1
+              return "%d/%d" % (stale, n)
+          def c(base):
+              d = os.path.join(base, "c301"); subprocess.run(["rm", "-rf", d])
+              put(d + "/CMakeLists.txt", "cmake_minimum_required(VERSION 3.10)\nproject(app C)\nadd_executable(app main.c)\n")
+              put(d + "/main.c", '#include <stdio.h>\n#include "ver.h"\nint main(void) { printf("v%d", VER); return 0; }\n')
+              put(d + "/ver.h", "#define VER 100\n"); run(d, "cmake", "-G", "Ninja", "-B", "b", ".")
+              return trial(12, lambda v: put(d + "/ver.h", "#define VER %d\n" % v), lambda: run(d, "cmake", "--build", "b"), lambda: run(d, "b/app"))
+          def swift(base):
+              d = os.path.join(base, "s301"); subprocess.run(["rm", "-rf", d])
+              put(d + "/Package.swift", '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "App", targets: [.executableTarget(name: "App")])\n')
+              return trial(3, lambda v: put(d + "/Sources/App/main.swift", 'print("v%d")\n' % v), lambda: run(d, "swift", "build"), lambda: run(d, ".build/debug/App"))
+          ws = os.environ["GITHUB_WORKSPACE"]; out = []
+          for name, f in (("cmake_ninja", c), ("swift", swift)):
+              for w, b in (("ws", ws), ("tmp", "/tmp")): out.append("%s_%s=%s" % (name, w, f(b)))
+          print("stale " + " ".join(out) + " errors=%d" % bad)
           PY
-          r=$(python3 /tmp/n300.py 2>&1 | tail -1)
+          python3 /tmp/n301.py > /tmp/n301.out 2> /tmp/n301.err; tail -c 1500 /tmp/n301.err
           fs=$(diskutil info "$(df "$GITHUB_WORKSPACE/." | tail -1 | awk '{print $1}')" 2>/dev/null | awk -F: '/File System Personality/ {print $2}' | xargs)
-          echo "::notice::QA300 run=$GITHUB_RUN_NUMBER $r fs_ws=[$fs]"
+          echo "::notice::QA301 run=$GITHUB_RUN_NUMBER $(tail -1 /tmp/n301.out) fs_ws=[$fs]"
