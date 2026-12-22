@@ -1,0 +1,48 @@
+name: qa289-fastwhy
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  f:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    env:
+      FASTLANE_OPT_OUT_USAGE: "1"
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+    steps:
+      - run: |
+          P=/tmp/f289; rm -rf "$P"; mkdir -p "$P/App" "$P/Tests" "$P/fastlane" && cd "$P"
+          echo 'public func add289(_ a: Int, _ b: Int) -> Int { a + b }' > App/A.swift
+          printf 'import XCTest\nimport F289\nfinal class AddTests: XCTestCase {\n  func testAdd() { XCTAssertEqual(add289(2, 2), 5, "QA289 expected 5") }\n}\n' > Tests/AddTests.swift
+          cat > project.yml <<'YML'
+          name: F289
+          settings:
+            GENERATE_INFOPLIST_FILE: YES
+          targets:
+            F289:
+              type: framework
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [App]
+              scheme:
+                testTargets: [F289Tests]
+            F289Tests:
+              type: bundle.unit-test
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Tests]
+              dependencies:
+                - target: F289
+          YML
+          cat > fastlane/Fastfile <<'RB'
+          default_platform(:ios)
+          platform :ios do
+            lane :check do
+              run_tests(project: "F289.xcodeproj", scheme: "F289", device: "iPhone 17")
+            end
+          end
+          RB
+          xcodegen generate > /tmp/gen.log 2>&1 || { cat /tmp/gen.log; exit 1; }
+      - name: fastlane test
+        run: cd /tmp/f289 && fastlane check
