@@ -1,0 +1,29 @@
+name: qa271-jobdisk
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  a:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          R="$GITHUB_WORKSPACE/.."
+          prev=$(cat "$R/qa271_marker" 2>/dev/null || echo none)
+          items=$(ls -A "$R" | wc -l | xargs)
+          mb=$(du -sm "$R" 2>/dev/null | awk '{print $1}')
+          echo "a_run${GITHUB_RUN_NUMBER}_try${GITHUB_RUN_ATTEMPT}" > "$R/qa271_marker"
+          echo "::notice::QA271 a run=$GITHUB_RUN_NUMBER prev=$prev items=$items mb=$mb runner=$RUNNER_NAME"
+  b:
+    needs: a
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          R="$GITHUB_WORKSPACE/.."
+          prev=$(cat "$R/qa271_marker" 2>/dev/null || echo none)
+          items=$(ls -A "$R" | wc -l | xargs)
+          mb=$(du -sm "$R" 2>/dev/null | awk '{print $1}')
+          echo "b_run${GITHUB_RUN_NUMBER}_try${GITHUB_RUN_ATTEMPT}" > "$R/qa271_marker"
+          echo "::notice::QA271 b run=$GITHUB_RUN_NUMBER prev=$prev items=$items mb=$mb runner=$RUNNER_NAME"
