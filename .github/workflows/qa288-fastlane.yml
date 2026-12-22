@@ -1,0 +1,55 @@
+name: qa288-fastlane
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  f:
+    name: fastlane ${{ matrix.kind }}
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [pass, fail]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    env:
+      FASTLANE_OPT_OUT_USAGE: "1"
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+    steps:
+      - run: |
+          P=/tmp/f288; rm -rf "$P"; mkdir -p "$P/App" "$P/Tests" "$P/fastlane" && cd "$P"
+          if [ "${{ matrix.kind }}" = fail ]; then want=5; else want=4; fi
+          echo 'public func add288(_ a: Int, _ b: Int) -> Int { a + b }' > App/A.swift
+          printf 'import XCTest\nimport F288\nfinal class AddTests: XCTestCase {\n  func testAdd() { XCTAssertEqual(add288(2, 2), %s, "QA288 expected %s") }\n}\n' $want $want > Tests/AddTests.swift
+          cat > project.yml <<'YML'
+          name: F288
+          settings:
+            GENERATE_INFOPLIST_FILE: YES
+          targets:
+            F288:
+              type: framework
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [App]
+              scheme:
+                testTargets: [F288Tests]
+            F288Tests:
+              type: bundle.unit-test
+              platform: iOS
+              deploymentTarget: "17.0"
+              sources: [Tests]
+              dependencies:
+                - target: F288
+          YML
+          cat > fastlane/Fastfile <<'RB'
+          default_platform(:ios)
+          platform :ios do
+            lane :check do
+              run_tests(project: "F288.xcodeproj", scheme: "F288", device: "iPhone 17")
+            end
+          end
+          RB
+          xcodegen generate > /tmp/gen.log 2>&1 || { cat /tmp/gen.log; exit 1; }
+          a=$(date +%s); fastlane check; r=$?; b=$(date +%s)
+          echo "::notice::QA288 ${{ matrix.kind }} rc=$r secs=$((b-a)) runner=$RUNNER_NAME"
+          exit $r
