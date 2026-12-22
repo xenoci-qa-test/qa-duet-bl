@@ -1,0 +1,36 @@
+name: qa270-failwhy
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [pass, fail]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          P=/tmp/ft270; rm -rf "$P"; mkdir -p "$P/Sources/Calc270" "$P/Tests/Calc270Tests" && cd "$P"
+          cat > Package.swift <<'PKG'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Calc270",
+            targets: [.target(name: "Calc270"), .testTarget(name: "Calc270Tests", dependencies: ["Calc270"])])
+          PKG
+          echo 'public func add270(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/Calc270/Calc.swift
+          if [ "${{ matrix.kind }}" = fail ]; then want=5; else want=4; fi
+          cat > Tests/Calc270Tests/CalcTests.swift <<SW
+          import XCTest
+          @testable import Calc270
+          final class CalcTests: XCTestCase {
+            func testAddsTwoAndTwo() { XCTAssertEqual(add270(2, 2), $want, "QA270 expected $want") }
+            func testAddsZero() { XCTAssertEqual(add270(0, 3), 3) }
+          }
+          SW
+          a=$(date +%s); swift test > /tmp/t270.log 2>&1; rc=$?; b=$(date +%s)
+          tail -15 /tmp/t270.log
+          echo "::notice::QA270 ${{ matrix.kind }} test_rc=$rc secs=$((b-a)) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          exit $rc
