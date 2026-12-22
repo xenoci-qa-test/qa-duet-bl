@@ -1,0 +1,46 @@
+name: qa306-cov
+on: workflow_dispatch
+jobs:
+  c:
+    name: cov ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [xcfail, cli, pass]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - run: |
+          rm -rf "$RUNNER_TEMP/c306"; mkdir -p "$RUNNER_TEMP/c306/Sources/C306" "$RUNNER_TEMP/c306/Tests/C306Tests"; cd "$RUNNER_TEMP/c306"
+          printf '// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "C306", platforms: [.macOS(.v14)], products: [.library(name: "C306", targets: ["C306"])], targets: [.target(name: "C306"), .testTarget(name: "C306Tests", dependencies: ["C306"])])\n' > Package.swift
+          printf 'public func used(_ a: Int) -> Int {\n  return a + 1\n}\npublic func unused(_ a: Int) -> Int {\n  return a - 1\n}\n' > Sources/C306/C306.swift
+          want=3; [ "$MODE" = pass ] && want=2
+          printf 'import Testing\nimport C306\n@Test func addsOne() {\n  #expect(used(1) == %s)\n}\n@Test(arguments: [1, 2]) func grows(n: Int) {\n  #expect(used(n) > n)\n}\n' "$want" > Tests/C306Tests/C306Tests.swift
+      - if: matrix.mode == 'xcfail'
+        run: cd "$RUNNER_TEMP/c306" && xcodebuild test -scheme C306 -destination platform=macOS
+      - if: matrix.mode == 'cli'
+        run: cd "$RUNNER_TEMP/c306" && swift test
+      - if: matrix.mode == 'pass'
+        run: |
+          cd "$RUNNER_TEMP/c306"
+          xcodebuild test -quiet -scheme C306 -destination platform=macOS -enableCodeCoverage YES -resultBundlePath out.xcresult
+          xcrun xccov view --report --json out.xcresult > cov.json
+          python3 -c 'import json; print("::notice::QA306 cov", [(f["name"], f["coveredLines"], f["executableLines"]) for t in json.load(open("cov.json"))["targets"] for f in t["files"]])'
+          du -sh out.xcresult; find out.xcresult -type f | wc -l
+      - if: matrix.mode == 'pass'
+        id: up
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcresult306
+          path: ${{ runner.temp }}/c306/out.xcresult
+      - if: matrix.mode == 'pass'
+        uses: actions/download-artifact@v4
+        with:
+          name: xcresult306
+          path: ${{ runner.temp }}/back306.xcresult
+      - if: matrix.mode == 'pass'
+        run: |
+          s=$(xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/back306.xcresult" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("result"), d.get("passedTests"), d.get("failedTests"))')
+          echo "::notice::QA306 downloaded summary=[$s]"
