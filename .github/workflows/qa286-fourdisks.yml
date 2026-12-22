@@ -1,0 +1,21 @@
+name: qa286-fourdisks
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  m:
+    name: four ${{ matrix.leg }}
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [a, b, c, d]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          D="$HOME/Library/Caches/org.swift.swiftpm"; mkdir -p "$D"
+          prev=$(cat "$D/qa286_marker" 2>/dev/null || echo none)
+          echo "${{ matrix.leg }}_run${GITHUB_RUN_NUMBER}" > "$D/qa286_marker"
+          echo "::notice::QA286 run=$GITHUB_RUN_NUMBER leg=${{ matrix.leg }} prev=$prev start=$(date -u +%H:%M:%S) mac=[$(sysctl -n machdep.cpu.brand_string)] runner=$RUNNER_NAME"
+          sleep 15
