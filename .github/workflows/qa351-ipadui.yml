@@ -1,0 +1,67 @@
+name: qa351-ipadui
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  shots:
+    name: ipad ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        n: [1, 2, 3, 4]
+    env:
+      N: ${{ matrix.n }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/s345/App /tmp/s345/UI && cd /tmp/s345
+          printf 'import SwiftUI\n@main struct A: App { var body: some Scene { WindowGroup { VStack { Text(Date(timeIntervalSince1970: 0), format: .dateTime.weekday(.wide)).accessibilityIdentifier("day"); Image(systemName: "globe").font(.system(size: 120)) } } } }\n' > App/A.swift
+          cat > UI/U.swift <<'SW'
+          import XCTest
+          final class U: XCTestCase {
+            @MainActor private func shot(_ lang: String, _ region: String) {
+              let a = XCUIApplication(); a.launchArguments = ["-AppleLanguages", "(\(lang))", "-AppleLocale", region]; a.launch()
+              XCTAssertTrue(a.staticTexts["day"].waitForExistence(timeout: 40))
+              let t = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); t.name = "home-\(lang)"; t.lifetime = .keepAlways; add(t)
+              print("SHOT \(lang) \(a.staticTexts["day"].label)")
+            }
+            @MainActor func testEN() { shot("en", "en_US") }
+            @MainActor func testKO() { shot("ko", "ko_KR") }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: S345
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            S345: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.s345, INFOPLIST_KEY_UILaunchScreen_Generation: YES } } }
+            S345UI: { type: bundle.ui-testing, platform: iOS, sources: [UI], dependencies: [{ target: S345 }] }
+          schemes:
+            S345: { build: { targets: { S345: all } }, test: { targets: [S345UI] } }
+          Y
+          xcodegen generate -q
+          xcrun simctl list devices available -j | python3 -c 'import json,sys
+          d=json.load(sys.stdin)["devices"]; best={}
+          for rt,l in sorted(d.items(), key=lambda x: [int(n) for n in x[0].split("iOS-")[-1].split("-") if n.isdigit()]):
+            v=rt.split("iOS-")[-1].replace("-","."); n=[x["name"] for x in l]
+            print("::notice::QA351 runtime", v, len(n), [x for x in n if x in ("iPhone 18 Pro Max","iPhone 17") or x.startswith("iPad Pro 13")])
+            for x in l:
+              for k,p in (("P1","iPhone 18 Pro Max"),("P2","iPhone 17"),("P3","iPad Pro 13")):
+                if x["name"]==p or (k=="P3" and x["name"].startswith(p)): best[k]=(x["udid"],x["name"],v)
+          open("/tmp/s345/ids","w").write("".join("%s=%s; %sN=\"%s\"; %sV=%s\n" % (k,b[0],k,b[1],k,b[2]) for k,b in best.items()))'
+          . ./ids; echo "::notice::QA351 picked=[$P1N $P1V | $P2N $P2V | $P3N $P3V]"
+          a=$(date +%s); xcodebuild build-for-testing -quiet -scheme S345 -destination 'generic/platform=iOS Simulator' -derivedDataPath dd > b.log 2>&1; echo "::notice::QA351 build rc=$? secs=$(( $(date +%s) - a )) $(grep -m1 'error:' b.log | cut -c1-250)"
+          say() { echo "::notice::QA351 n=$N $*"; }
+          say "mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) chip=[$(sysctl -n machdep.cpu.brand_string)] dev=[$P3N $P3V]"
+          a=$(date +%s); perl -e 'alarm 100; exec @ARGV' xcrun simctl bootstatus "$P3" -b > boot.log 2>&1; say "boot rc=$? secs=$(( $(date +%s) - a ))"
+          a=$(date +%s); perl -e 'alarm 200; exec @ARGV' xcodebuild test-without-building -scheme S345 -derivedDataPath dd -destination "platform=iOS Simulator,id=$P3" -parallel-testing-enabled NO -resultBundlePath r.xcresult < /dev/null 2>&1 | perl -MTime::HiRes=time -ne 'BEGIN { $| = 1; $s = time } printf "%.1f %s", time - $s, $_ if /\S/' > t.log; r=${PIPESTATUS[0]}
+          say "test rc=$r secs=$(( $(date +%s) - a )) load=$(sysctl -n vm.loadavg | awk '{print $2}') free=$(memory_pressure -Q | tail -1 | grep -oE '[0-9]+%') lines=$(wc -l < t.log | tr -d ' ')"
+          grep -E 'Test (Case|Suite)|SHOT|t = |error|Testing started|Failed|crash|Wait' t.log | cut -c1-170 | awk 'NR<=6{print;next}{a[NR]=$0}END{s=NR-13;if(s<7)s=7;for(i=s;i<=NR;i++)print a[i]}' | while read -r l; do say "log $l"; done
+          if [ $r -ne 0 ]; then
+            say "tail [$(tail -2 t.log | cut -c1-220 | tr '\n' '|')]"
+            say "runner=$(xcrun simctl spawn "$P3" launchctl list 2>/dev/null | grep -cE 's345') top=[$(top -l 2 -s 2 -n 6 -o cpu -stats command,cpu,mem 2>/dev/null | tail -6 | tr -s ' ' | tr '\n' ';' | cut -c1-260)]"
+          fi
