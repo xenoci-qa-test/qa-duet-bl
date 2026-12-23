@@ -1,0 +1,39 @@
+name: qa327-net
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  n:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"
+          t() { n=$1; shift; a=$(date +%s); o=$(perl -e 'alarm 20; exec @ARGV' "$@" 2>&1 < /dev/null); r=$?; echo "::notice::QA327 $n rc=$r secs=$(( $(date +%s) - a )) out=[$(echo "$o" | tail -1 | tr -d '\r' | cut -c1-160)]"; }
+          K='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=10'
+          t ssh_github_22 ssh $K -T git@github.com
+          t ssh_github_443 ssh $K -p 443 -T git@ssh.github.com
+          t ssh_gitlab_22 ssh $K -T git@gitlab.com
+          t https_proxy curl -s -o /dev/null -m 10 -w '%{http_code}' https://example.com
+          t https_direct curl -s --noproxy '*' -o /dev/null -m 10 -w '%{http_code} %{errormsg}' https://example.com
+          t https_direct_v6 curl -6 -s --noproxy '*' -o /dev/null -m 10 -w '%{http_code} %{errormsg}' https://example.com
+          t dns_default dig +short +time=3 +tries=1 example.com
+          t dns_public dig +short +time=3 +tries=1 @1.1.1.1 example.com
+          t ntp sntp -t 5 time.apple.com
+          t git_protocol git ls-remote git://git.kernel.org/pub/scm/git/git.git refs/tags/v2.40.0
+          t node_fetch node -e 'fetch("https://example.com",{signal:AbortSignal.timeout(10000)}).then(r=>console.log(r.status),e=>{console.log(e.name,(e.cause||{}).code||"");process.exit(1)})'
+          t node_websocket node -e 'const w=new WebSocket("wss://ws.postman-echo.com/raw");setTimeout(()=>{console.log("timeout");process.exit(1)},12000);w.onopen=()=>w.send("hi327");w.onmessage=m=>{console.log(m.data);process.exit(m.data==="hi327"?0:1)};w.onerror=e=>{console.log("error",e.message||"");process.exit(1)}'
+          cat > u.swift <<'SW'
+          import Foundation
+          let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 10
+          let s = DispatchSemaphore(value: 0)
+          URLSession(configuration: c).dataTask(with: URL(string: "https://example.com")!) { _, r, e in
+            print((r as? HTTPURLResponse)?.statusCode ?? 0, e?.localizedDescription ?? ""); s.signal() }.resume()
+          s.wait()
+          SW
+          swiftc u.swift -o u_mac && t urlsession_mac env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY ./u_mac
+          xcrun -sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator u.swift -o u_sim
+          U=$(xcrun simctl list devices available | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}'); xcrun simctl bootstatus "$U" -b > /dev/null 2>&1
+          t urlsession_sim xcrun simctl spawn "$U" "$PWD/u_sim"
+          xcrun simctl shutdown all
