@@ -1,0 +1,38 @@
+name: qa336-kmp
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  k:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 14
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/kmp336"; rm -rf "$W"; mkdir -p "$W/src/commonMain/kotlin" "$W/src/commonTest/kotlin" "$W/src/iosMain/kotlin" "$W/src/macosMain/kotlin" && cd "$W"
+          printf 'pluginManagement { repositories { mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositories { mavenCentral() } }\nrootProject.name = "shared"\n' > settings.gradle.kts
+          cat > build.gradle.kts <<'K'
+          import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
+          plugins { kotlin("multiplatform") version "2.4.21" }
+          kotlin {
+            val xcf = XCFramework("Shared")
+            listOf(iosArm64(), iosSimulatorArm64(), macosArm64()).forEach { t ->
+              t.binaries.framework { baseName = "Shared"; isStatic = true; xcf.add(this) }
+            }
+            sourceSets { commonTest.dependencies { implementation(kotlin("test")) } }
+          }
+          K
+          printf 'org.gradle.jvmargs=-Xmx4g\nkotlin.code.style=official\n' > gradle.properties
+          printf 'expect fun platformName(): String\nclass Greeter { fun greet(name: String): String = "Hello $name from ${platformName()}" }\n' > src/commonMain/kotlin/Greeter.kt
+          printf 'import platform.UIKit.UIDevice\nactual fun platformName(): String = UIDevice.currentDevice.systemName()\n' > src/iosMain/kotlin/Platform.kt
+          printf 'import platform.Foundation.NSProcessInfo\nactual fun platformName(): String = if (NSProcessInfo.processInfo.processorCount > 0UL) "macOS" else "none"\n' > src/macosMain/kotlin/Platform.kt
+          printf 'import kotlin.test.*\nclass GreeterTest { @Test fun greets() { val s = Greeter().greet("Kim"); println("ZZ " + s + " END"); assertTrue(s.startsWith("Hello Kim from ")) } }\n' > src/commonTest/kotlin/GreeterTest.kt
+          t() { n=$1; shift; a=$(date +%s); perl -e 'alarm 420; exec @ARGV' "$@" > "$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA336 $n rc=$r secs=$(( $(date +%s) - a )) $(grep -ohE 'ZZ .* END' "$n.log" build/test-results/*/*.xml 2>/dev/null | sort -u | tr '\n' ' ') $([ $r -ne 0 ] && grep -m3 -E '^e: |error:|went wrong|> .*(ail|not)' "$n.log" | tr '\n' ' ' | cut -c1-420)"; }
+          echo "::notice::QA336 gradle=$(gradle --version 2>/dev/null | awk '/^Gradle/ {print $2}') java=$(java -version 2>&1 | head -1 | cut -c1-40)"
+          t mac_test gradle --console=plain macosArm64Test
+          t ios_sim_test gradle --console=plain iosSimulatorArm64Test
+          t xcframework gradle --console=plain assembleSharedDebugXCFramework
+          X=$(find build/XCFrameworks -name 'Shared.xcframework' -type d | head -1); echo "::notice::QA336 slices=[$(ls "$X" 2>/dev/null | grep -v plist | tr '\n' ' ')] konan_mb=$(du -sm ~/.konan 2>/dev/null | cut -f1)"
+          printf 'import Shared\nprint(Greeter().greet(name: "Swift"))\n' > main.swift
+          t swift_uses_it bash -c "swiftc main.swift -F '$X/macos-arm64' -framework Shared -o m && [ \"\$(./m)\" = 'Hello Swift from macOS' ]"
+          gradle --stop > /dev/null 2>&1; xcrun simctl shutdown all
