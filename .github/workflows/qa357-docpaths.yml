@@ -1,0 +1,37 @@
+name: qa357-docpaths
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  paths:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    env:
+      LIST: |
+        ws_pods|Pods
+        ws_dd|DerivedData
+        ws_node|node_modules
+        ws_build|.build
+        ws_bundle|vendor/bundle
+        ws_carthage|Carthage/Build
+        home_dd|~/Library/Developer/Xcode/DerivedData/QA357
+        home_podcache|~/Library/Caches/CocoaPods
+        home_podrepos|~/.cocoapods/repos
+        home_spm|~/Library/Caches/org.swift.swiftpm
+    steps:
+      - name: before checkout
+        run: |
+          echo "::notice::QA357 run=$GITHUB_RUN_NUMBER items=$(ls -A | wc -l | tr -d ' ') top=[$(ls -A | head -12 | tr '\n' ' ')]"
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: read then write
+        run: |
+          out=""
+          while IFS='|' read -r n d; do
+            [ -n "$n" ] || continue
+            d="${d/#\~/$HOME}"; out="$out $n=$(cat "$d/qa357_marker" 2>/dev/null || echo none)"
+            mkdir -p "$d"; head -c 5000000 /dev/urandom > "$d/qa357_data"; echo "run$GITHUB_RUN_NUMBER" > "$d/qa357_marker" || out="$out(nowrite)"
+          done <<< "$LIST"
+          echo "::notice::QA357 prev$out"
