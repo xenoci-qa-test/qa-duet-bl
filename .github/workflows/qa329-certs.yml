@@ -1,0 +1,35 @@
+name: qa329-certs
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  c:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"; F="$SSL_CERT_FILE"
+          echo "::notice::QA329 file=$(echo "$F" | sed "s#$HOME#~#") exists=$([ -f "$F" ] && echo yes || echo no) certs=$(grep -c 'BEGIN CERT' "$F" 2>/dev/null) modified=$(stat -f %Sm -t %F "$F" 2>/dev/null) other_vars=[$(env | cut -d= -f1 | grep -iE 'CERT|_CA_|CA_BUNDLE|SSL' | sort | tr '\n' ' ')]"
+          echo "::notice::QA329 other_files brew=$(grep -c 'BEGIN CERT' "$(brew --prefix)/etc/ca-certificates/cert.pem" 2>/dev/null) etc_ssl=$(grep -c 'BEGIN CERT' /etc/ssl/cert.pem 2>/dev/null)"
+          C=$(openssl version | cut -c1-30); perl -e 'alarm 15; exec @ARGV' openssl s_client -proxy "$(echo "${https_proxy:-$HTTPS_PROXY}" | sed 's#.*@##; s#^http://##; s#/$##')" -connect example.com:443 -servername example.com -showcerts < /dev/null > chain.txt 2>&1
+          echo "::notice::QA329 openssl=[$C] chain=[$(grep -E '^ *[0-9]+ s:|^ *i:' chain.txt | sed 's/.*CN *= *//' | tr '\n' '>' | cut -c1-300)] verify=[$(grep -m1 'Verify return code' chain.txt)]"
+          cat > has.py <<'PY'
+          import re, subprocess, sys
+          t = open(sys.argv[1]).read(); k = 0
+          for c in re.findall(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", t, re.S):
+              k += sys.argv[2] in subprocess.run(["openssl", "x509", "-noout", "-subject"], input=c, capture_output=True, text=True).stdout
+          print(k)
+          PY
+          for n in 'SSL.com TLS ECC Root CA 2022' 'SSL.com Root Certification Authority ECC' 'AAA Certificate Services'; do
+            hit=$(python3 has.py "$F" "$n")
+            echo "::notice::QA329 root [$n] in_file=$hit in_keychain=$(security find-certificate -a -c "$n" /System/Library/Keychains/SystemRootCertificates.keychain 2>/dev/null | grep -c 'keychain:')"
+          done
+          PYC='import sys,urllib.request as r
+          try: print(r.urlopen("https://example.com", timeout=10).status)
+          except Exception as e: print("FAIL", str(e)[-70:])'
+          NOC='fetch("https://example.com").then(r=>console.log(r.status),e=>console.log("FAIL",(e.cause||{}).code))'
+          RBC='require "net/http"; begin; puts Net::HTTP.get_response(URI("https://example.com")).code; rescue => e; puts "FAIL "+e.message[0,90]; end'
+          echo "::notice::QA329 as_is python=[$(python3 -c "$PYC")] node=[$(node -e "$NOC")] ruby=[$(ruby -e "$RBC")]"
+          unset SSL_CERT_FILE
+          echo "::notice::QA329 unset python=[$(python3 -c "$PYC")] node=[$(node -e "$NOC")] ruby=[$(ruby -e "$RBC")] sys_python=[$(/usr/bin/python3 -c "$PYC")]"
