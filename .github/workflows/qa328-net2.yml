@@ -1,0 +1,34 @@
+name: qa328-net2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  n:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"
+          t() { n=$1; shift; a=$(date +%s); o=$(perl -e 'alarm 25; exec @ARGV' "$@" 2>&1 < /dev/null); r=$?; echo "::notice::QA328 $n rc=$r secs=$(( $(date +%s) - a )) out=[$(echo "$o" | tail -1 | tr -d '\r' | cut -c1-170)]"; }
+          K='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o BatchMode=yes -o ConnectTimeout=10'
+          P=$(echo "${https_proxy:-$HTTPS_PROXY}" | sed 's#.*@##; s#^http://##; s#/$##')
+          t gitlab_22_a ssh $K -T git@gitlab.com
+          t gitlab_443 ssh $K -p 443 -T git@altssh.gitlab.com
+          t bitbucket_22 ssh $K -T git@bitbucket.org
+          t bitbucket_443 ssh $K -p 443 -T git@altssh.bitbucket.org
+          t azure_22 ssh $K -T git@ssh.dev.azure.com
+          t gitlab_https git ls-remote https://gitlab.com/gitlab-org/gitlab-runner.git HEAD
+          cat > c.js <<'JS'
+          const run = async () => { const out = [];
+            for (const h of ["example.com", "github.com", "registry.npmjs.org", "api.stripe.com", "gitlab.com", "www.cloudflare.com", "www.apple.com"])
+              out.push(h + "=" + await fetch("https://" + h, { method: "HEAD", signal: AbortSignal.timeout(10000) }).then(r => r.status, e => (e.cause || {}).code || e.name));
+            console.log(out.join(" ")); }; run();
+          JS
+          t node_hosts node c.js
+          t node_system_ca node --use-system-ca c.js
+          for h in example.com registry.npmjs.org; do
+            echo "::notice::QA328 issuer $h=[$(curl -sv -o /dev/null "https://$h" 2>&1 | grep -iE 'issuer:' | head -1 | cut -c1-160)]"
+          done
+          echo "::notice::QA328 node=$(node -v) openssl_in_node=$(node -p process.versions.openssl) NODE_EXTRA_CA_CERTS=$([ -n "$NODE_EXTRA_CA_CERTS" ] && echo set || echo none) SSL_CERT_FILE=$([ -n "$SSL_CERT_FILE" ] && echo set || echo none) use_env_proxy=$NODE_USE_ENV_PROXY proxy_seen=$([ -n "$P" ] && echo yes || echo no)"
+          t python_example python3 -c 'import urllib.request as r; print(r.urlopen("https://example.com", timeout=10).status)'
