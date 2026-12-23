@@ -3,34 +3,25 @@ on: workflow_dispatch
 defaults:
   run:
     shell: bash {0}
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           repository: nalexn/clean-architecture-swiftui
-      - name: simulator tests with Xcode 26.6
+      - name: which Xcode can run simulator tests
         run: |
-          os=$(xcrun simctl list runtimes | grep -o 'iOS 26[.0-9]*' | sort -uV | tail -1); os=${os#iOS }
-          echo "::notice::XC $(xcodebuild -version | tr '\n' ' ') mac=$(sw_vers -productVersion) ios=$os real=$(readlink /Applications/Xcode_26.6.app)"
-          a=$(date +%s); xcodebuild test -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination "platform=iOS Simulator,name=iPhone 17,OS=$os" > t.log 2>&1; r=$?
-          echo "::notice::XC rc=$r secs=$(( $(date +%s) - a )) passed=$(grep -cE "^Test case .* passed" t.log) err=[$(grep -E 'error:|unable to connect|failed to bless' t.log | head -1 | cut -c1-250)]"
-          tail -5 t.log
-          exit $r
-  tool:
-    runs-on: xenobox-macos-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: apple/swift-argument-parser
-      - name: package tests with Xcode 26.6
-        run: |
-          echo "::notice::XC $(xcodebuild -version | tr '\n' ' ') $(swift --version 2>/dev/null | head -1 | cut -c1-80)"
-          a=$(date +%s); swift test --filter ArgumentParserUnitTests > t.log 2>&1; r=$?
-          echo "::notice::XC swift test rc=$r secs=$(( $(date +%s) - a )) last=[$(grep -E 'Executed|error:' t.log | tail -1 | cut -c1-160)]"
-          exit $r
+          echo "::notice::XC mac=$(sw_vers -productVersion) runtimes=[$(xcrun simctl list runtimes | grep -o 'iOS [0-9.]*' | sort -uV | tr '\n' ' ')]"
+          seen=" "
+          for v in 27.1 27.0 26.5; do
+            export DEVELOPER_DIR=/Applications/Xcode_$v.app/Contents/Developer
+            real=$(xcodebuild -version 2>&1 | head -1 | awk '{print $2}')
+            case "$seen" in *" $real "*) echo "::notice::XC asked=$v real=$real already tested"; continue;; esac
+            seen="$seen$real "
+            c=(-project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/dd$v")
+            a=$(date +%s); xcodebuild build-for-testing "${c[@]}" > b.log 2>&1; b=$?; m=$(date +%s)
+            perl -e 'alarm 100; exec @ARGV' xcodebuild test-without-building "${c[@]}" -only-testing:UnitTests/CountriesListTests > t.log 2>&1; r=$?
+            echo "::notice::XC asked=$v real=$real build=$b/$(( m - a ))s test=$r/$(( $(date +%s) - m ))s passed=$(grep -cE '^Test case .* passed' t.log) err=[$(grep -oE 'error: .*|unable to connect to "[^"]*"' b.log t.log | head -1 | cut -c1-160)]"
+          done
