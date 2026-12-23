@@ -1,0 +1,52 @@
+name: qa361-webapps
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  webkit:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: Playwright WebKit and Chromium
+        run: |
+          say() { echo "::notice::QA361 webkit $*"; }
+          say "node=$(node -v) npm=$(npm -v)"
+          mkdir pw && cd pw && npm init -y > /dev/null
+          a=$(date +%s); npm i -D @playwright/test > i.log 2>&1; say "npm rc=$? secs=$(( $(date +%s) - a ))"
+          a=$(date +%s); npx playwright install webkit chromium > d.log 2>&1; say "browsers rc=$? secs=$(( $(date +%s) - a )) last=[$(tail -1 d.log | cut -c1-150)]"
+          printf '%s\n' "import { test, expect } from '@playwright/test';" "test('title', async ({ page }) => { await page.setContent('<title>hi</title><h1>안녕</h1>'); await expect(page.locator('h1')).toHaveText('안녕'); await page.screenshot({ path: 'shot-' + test.info().project.name + '.png' }); });" > a.spec.ts
+          printf '%s\n' "export default { projects: [{ name: 'webkit', use: { browserName: 'webkit' } }, { name: 'chromium', use: { browserName: 'chromium' } }] };" > playwright.config.ts
+          a=$(date +%s); npx playwright test --reporter=line > t.log 2>&1; r=$?
+          say "test rc=$r secs=$(( $(date +%s) - a )) shots=$(ls shot-*.png 2>/dev/null | wc -l | tr -d ' ') last=[$(grep -v '^ *$' t.log | tail -2 | tr '\n' ' ' | cut -c1-250)]"
+          exit $r
+  electron:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: package a dmg
+        run: |
+          say() { echo "::notice::QA361 electron $*"; }
+          mkdir el && cd el
+          printf '%s' '{"name":"qa361","version":"1.0.0","description":"qa","author":"qa","main":"main.js","build":{"appId":"dev.example.qa361","mac":{"target":[{"target":"dmg","arch":["arm64","x64"]}],"identity":null}}}' > package.json
+          printf '%s\n' "const { app, BrowserWindow } = require('electron');" "app.whenReady().then(async () => { const w = new BrowserWindow({ show: false }); await w.loadURL('data:text/html,<title>ok</title>'); console.log('ELECTRON_OK ' + w.getTitle() + ' ' + process.arch); app.quit(); });" > main.js
+          a=$(date +%s); npm i -D electron electron-builder > i.log 2>&1; say "npm rc=$? secs=$(( $(date +%s) - a ))"
+          perl -e 'alarm 60; exec @ARGV' npx electron . > run.log 2>&1; say "run rc=$? out=[$(grep ELECTRON_OK run.log | head -1)] last=[$(tail -1 run.log | cut -c1-150)]"
+          a=$(date +%s); npx electron-builder --mac --publish never > b.log 2>&1; r=$?
+          say "dmg rc=$r secs=$(( $(date +%s) - a )) files=[$(cd dist && ls -s *.dmg 2>/dev/null | tr '\n' ' ')] err=[$(grep -iE '⨯|error' b.log | head -2 | tr '\n' ' ' | cut -c1-250)]"
+          exit $r
+  capacitor:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: build an iOS app
+        run: |
+          say() { echo "::notice::QA361 capacitor $*"; }
+          mkdir cap && cd cap && npm init -y > /dev/null && mkdir www && echo '<h1>hi</h1>' > www/index.html
+          a=$(date +%s); npm i @capacitor/core @capacitor/cli @capacitor/ios > i.log 2>&1; say "npm rc=$? secs=$(( $(date +%s) - a ))"
+          { npx cap init qa361 dev.example.qa361 --web-dir www && npx cap add ios; } > c.log 2>&1; say "add rc=$? last=[$(tail -1 c.log | cut -c1-150)]"
+          cd ios/App || exit 1
+          if [ -d App.xcworkspace ]; then T="-workspace App.xcworkspace"; else T="-project App.xcodeproj"; fi
+          a=$(date +%s); xcodebuild build $T -scheme App -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO > b.log 2>&1; r=$?
+          say "build rc=$r kind=[$T] secs=$(( $(date +%s) - a )) err=[$(grep 'error:' b.log | head -2 | tr '\n' ' ' | cut -c1-250)]"
+          exit $r
