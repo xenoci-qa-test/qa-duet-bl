@@ -1,0 +1,79 @@
+name: qa355-testplan
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  plan:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    outputs:
+      summary: ${{ steps.t.outputs.summary }}
+    steps:
+      - name: project
+        run: |
+          command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/s355/T && cd /tmp/s355
+          cat > T/T.swift <<'SW'
+          import XCTest
+          final class PlanTests: XCTestCase {
+            func testInfo() { print("INFO locale=\(Locale.current.identifier) langs=\(Locale.preferredLanguages.prefix(2)) mode=\(ProcessInfo.processInfo.environment["QA_MODE"] ?? "none")") }
+            func testPrice() { let f = NumberFormatter(); f.numberStyle = .currency; XCTAssertEqual(f.string(from: 1234.5), "$1,234.50") }
+            func testSlow() { Thread.sleep(forTimeInterval: 1) }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: P355
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", CODE_SIGNING_ALLOWED: NO, PRODUCT_BUNDLE_IDENTIFIER: dev.example.p355 } }
+          targets:
+            T: { type: bundle.unit-test, platform: iOS, sources: [T] }
+          schemes:
+            P355: { build: { targets: { T: [test] } }, test: { testPlans: [{ path: All.xctestplan, defaultPlan: true }] } }
+          Y
+          echo '{}' > All.xctestplan
+          xcodegen generate -q
+          python3 - <<'PY'
+          import json, subprocess
+          o = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", "P355.xcodeproj/project.pbxproj"]))["objects"]
+          tid = next(k for k, v in o.items() if v["isa"] == "PBXNativeTarget")
+          def c(n, name, lang, reg): return {"id": "00000000-0000-0000-0000-00000000000%d" % n, "name": name, "options": {"language": lang, "region": reg, "environmentVariableEntries": [{"key": "QA_MODE", "value": name}]}}
+          json.dump({"configurations": [c(1, "English", "en", "US"), c(2, "Korean", "ko", "KR")], "defaultOptions": {"testExecutionOrdering": "random"}, "testTargets": [{"target": {"containerPath": "container:P355.xcodeproj", "identifier": tid, "name": "T"}}], "version": 1}, open("All.xctestplan", "w"), indent=2)
+          PY
+      - name: test
+        id: t
+        run: |
+          cd /tmp/s355; say() { echo "::notice::QA355 $*"; }
+          a=$(date +%s); perl -e 'alarm 400; exec @ARGV' xcodebuild test -scheme P355 -testPlan All -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath dd -resultBundlePath out.xcresult > t.log 2>&1; r=$?
+          say "test rc=$r secs=$(( $(date +%s) - a )) $(grep -m1 -E 'xcodebuild: error' t.log | cut -c1-250)"
+          grep -E '^INFO' t.log | sort -u | while read -r l; do say "$l"; done
+          xcrun xcresulttool get test-results summary --path out.xcresult > sum.json 2> sum.err; say "xcresult rc=$?"
+          s=$(python3 -c 'import json; d=json.load(open("sum.json")); print("passed=%s failed=%s" % (d.get("passedTests"), d.get("failedTests")), [f.get("testName") for f in d.get("testFailures", [])])')
+          say "summary $s"; echo "summary=$s" >> "$GITHUB_OUTPUT"
+          { echo "| result |"; echo "|---|"; echo "| $s |"; } >> "$GITHUB_STEP_SUMMARY"
+          grep -E 'error: .*testPrice' t.log | sort -u | cut -c1-250
+          exit $r
+  tools:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          say() { echo "::notice::QA355 $*"; }
+          t() { n=$1; shift; a=$(date +%s); perl -e 'alarm 200; exec @ARGV' "$@" > "/tmp/$n.log" 2>&1; r=$?; say "$n rc=$r secs=$(( $(date +%s) - a )) $([ $r = 0 ] || grep -iE 'error|fail|refus|denied' "/tmp/$n.log" | head -2 | tr '\n' ' ' | cut -c1-300)"; }
+          export HOMEBREW_NO_AUTO_UPDATE=1; t brew brew install -q mise carthage
+          mkdir -p /tmp/m355 && cd /tmp/m355
+          t mise_node mise use -y node@22; t mise_python mise use -y python@3.13; t mise_swiftlint mise use -y swiftlint; t mise_tuist mise use -y tuist@4
+          say "versions node=$(mise exec -- node -v 2>&1 | tail -1) python=$(mise exec -- python -V 2>&1 | tail -1) swiftlint=$(mise exec -- swiftlint version 2>&1 | tail -1) tuist=$(mise exec -- tuist version 2>&1 | tail -1)"
+          mkdir -p /tmp/c355 && cd /tmp/c355
+          echo 'github "SwiftyJSON/SwiftyJSON" ~> 5.0' > Cartfile
+          t carthage carthage update --use-xcframeworks --platform iOS
+          say "xcframework=[$(ls Carthage/Build 2>/dev/null | tr '\n' ' ')]"
+  report:
+    needs: [plan, tools]
+    if: always()
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    env:
+      S: ${{ needs.plan.outputs.summary }}
+    steps:
+      - run: echo "::notice::QA355 report plan=${{ needs.plan.result }} tools=${{ needs.tools.result }} summary=[$S]"
