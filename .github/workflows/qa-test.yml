@@ -45,4 +45,5 @@ jobs:
               func testOk() { XCTAssertEqual(total(1, 1), 2) }
           }
           T
-          xcodebuild test -scheme Flaky -destination 'platform=macOS,arch=arm64' -retry-tests-on-failure -test-iterations 3 -test-repetition-relaunch-enabled NO
+          S=$(xcodebuild -list -json 2>/dev/null | jq -r '.workspace.schemes[0]'); echo "::notice::FLAKY scheme=$S"
+          xcodebuild test -scheme "$S" -destination 'platform=macOS,arch=arm64' -retry-tests-on-failure -test-iterations 3 -test-repetition-relaunch-enabled NO
