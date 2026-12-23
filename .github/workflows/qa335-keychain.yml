@@ -1,0 +1,47 @@
+name: qa335-keychain
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  k:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/k335"; rm -rf "$W"; mkdir -p "$W" && cd "$W"
+          t() { n=$1; shift; a=$(date +%s); perl -e 'alarm 30; exec @ARGV' "$@" > "$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA335 $n rc=$r secs=$(( $(date +%s) - a )) $(grep -vE '^\s*$' "$n.log" | tail -1 | sed "s#$HOME#~#g" | cut -c1-240)"; }
+          t default_keychain security default-keychain
+          t search_list security list-keychains
+          t keychain_info security show-keychain-info
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout k.pem -out c.pem -subj '/CN=QA335 Test' -addext 'extendedKeyUsage=critical,codeSigning' > ssl.log 2>&1
+          openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -out c.p12 -passout pass:test335 >> ssl.log 2>&1
+          cat > s.swift <<'SW'
+          import Foundation
+          import Security
+          let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "qa335", kSecAttrAccount as String: "me"]
+          SecItemDelete(q as CFDictionary)
+          var add = q; add[kSecValueData as String] = Data("token".utf8)
+          let a = SecItemAdd(add as CFDictionary, nil)
+          var get = q; get[kSecReturnData as String] = true
+          var out: CFTypeRef?
+          let g = SecItemCopyMatching(get as CFDictionary, &out)
+          let msg = (SecCopyErrorMessageString(a, nil) as String?) ?? ""
+          print("add=\(a) \(msg) get=\(g) same=\((out as? Data) == Data("token".utf8))")
+          SecItemDelete(q as CFDictionary)
+          exit(a == 0 && g == 0 ? 0 : 1)
+          SW
+          swiftc s.swift -o s > sw.log 2>&1 || tail -3 sw.log
+          try() {
+            t "$1.add_password" security add-generic-password -U -a me -s "qa335-$1" -w test335
+            t "$1.import_cert" security import c.p12 -P test335 -T /usr/bin/codesign
+            t "$1.app_SecItemAdd" ./s
+            t "$1.git_osxkeychain" bash -c 'printf "protocol=https\nhost=qa335.example.com\nusername=me\npassword=test335\n\n" | git credential-osxkeychain store && printf "protocol=https\nhost=qa335.example.com\n\n" | git credential-osxkeychain get | grep -c "^username=me"'
+            t "$1.notarytool_store" xcrun notarytool store-credentials "qa335-$1" --apple-id qa@example.com --team-id ABCDE12345 --password aaaa-bbbb-cccc-dddd --no-validate
+          }
+          try default
+          PW=$(uuidgen); K="$W/ci335.keychain-db"
+          security create-keychain -p "$PW" "$K"; security unlock-keychain -p "$PW" "$K"; security set-keychain-settings -lut 1200 "$K"
+          security list-keychains -d user -s "$K" $(security list-keychains -d user | tr -d '"'); security default-keychain -s "$K"
+          try own
+          security delete-keychain "$K"
