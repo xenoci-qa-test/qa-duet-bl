@@ -1,0 +1,41 @@
+name: qa340-debugtools
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  d:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/d340"; mkdir -p "$W" && cd "$W"
+          cat > app.swift <<'SW'
+          import Foundation
+          final class Node { var other: Node?; let blob = [UInt8](repeating: 1, count: 4096) }
+          @inline(never) func leak() { for _ in 0..<50 { let a = Node(), b = Node(); a.other = b; b.other = a } }
+          @inline(never) func markerFunction340() { var s = 0.0; let end = Date().addingTimeInterval(Double(CommandLine.arguments.dropFirst().first ?? "1")!); while Date() < end { s += sin(s) + 1 }; print("done", s > 0) }
+          leak(); markerFunction340()
+          SW
+          swiftc -g app.swift -o app
+          cat > e.plist <<'E'
+          <?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>
+          E
+          codesign -f -s - --entitlements e.plist app > cs.log 2>&1 || cat cs.log
+          t() { n=$1; want=$2; shift 2; a=$(date +%s); perl -e 'alarm 25; exec @ARGV' "$@" > "$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA340 $n rc=$r secs=$(( $(date +%s) - a )) found=$(grep -cE "$want" "$n.log") last=[$(grep -vE '^\s*$' "$n.log" | tail -1 | cut -c1-200)]"; }
+          all() {
+            t "$1.leaks_at_exit" 'leaks for|ROOT CYCLE' env MallocStackLogging=1 leaks --atExit -- ./app 1
+            ./app 60 > /dev/null 2>&1 & P=$!; sleep 1
+            t "$1.sample" markerFunction340 sample $P 1 -file /dev/stdout
+            t "$1.heap" 'Node' heap $P
+            t "$1.vmmap" 'MALLOC' vmmap --summary $P
+            t "$1.lldb_attach" markerFunction340 lldb -b -p $P -o 'thread backtrace' -o detach
+            kill $P 2>/dev/null; wait $P 2>/dev/null
+            t "$1.lldb_launch" 'markerFunction340' lldb -b -o 'breakpoint set -n markerFunction340' -o run -o 'thread backtrace' -o 'process kill' ./app
+            rm -rf /tmp/al.trace; t "$1.xctrace_alloc" 'Output file saved' xctrace record --template Allocations --output /tmp/al.trace --launch -- "$PWD/app" 1
+          }
+          echo "::notice::QA340 devtools=[$(DevToolsSecurity -status 2>&1 | tr '\n' ' ')] sip=[$(csrutil status 2>&1 | head -1)] groups_developer=$(id -Gn | tr ' ' '\n' | grep -c _developer)"
+          all as_is
+          sudo -n DevToolsSecurity -enable > e.log 2>&1; echo "::notice::QA340 enable rc=$? [$(tail -1 e.log | cut -c1-120)]"
+          rm -rf /tmp/al.trace; t enabled.xctrace_alloc 'Output file saved' xctrace record --template Allocations --output /tmp/al.trace --launch -- "$PWD/app" 1
+          rm -rf /tmp/al2.trace; t sudo.xctrace_alloc 'Output file saved' sudo -n xctrace record --template Allocations --output /tmp/al2.trace --launch -- "$PWD/app" 1
