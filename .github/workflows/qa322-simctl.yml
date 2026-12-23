@@ -1,0 +1,41 @@
+name: qa322-simctl
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"; B=com.apple.Maps
+          U=$(xcrun simctl list devices available | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}')
+          t() { n=$1; shift; a=$(date +%s); o=$(perl -e 'alarm 60; exec @ARGV' "$@" 2>&1); r=$?; R="$R $n=$r/$(( $(date +%s) - a ))s"; [ $r -ne 0 ] && echo "::notice::QA322 fail $n [$(echo "$o" | tail -2 | tr '\n' ' ' | cut -c1-250)]"; }
+          R=""
+          t boot xcrun simctl bootstatus "$U" -b
+          t appearance xcrun simctl ui "$U" appearance dark
+          t text_size xcrun simctl ui "$U" content_size extra-large
+          t status_bar xcrun simctl status_bar "$U" override --time 9:41 --batteryLevel 100 --cellularBars 4
+          t location xcrun simctl location "$U" set 37.5665,126.9780
+          t privacy xcrun simctl privacy "$U" grant location $B
+          t launch xcrun simctl launch "$U" $B
+          echo '{"aps":{"alert":{"title":"QA322","body":"hello"},"sound":"default"}}' > push.apns
+          t push xcrun simctl push "$U" $B push.apns
+          t shot xcrun simctl io "$U" screenshot shot.png
+          t addmedia xcrun simctl addmedia "$U" shot.png
+          t openurl xcrun simctl openurl "$U" 'https://example.com'
+          t pbcopy bash -c "echo clip322 | xcrun simctl pbcopy $U && [ \"\$(xcrun simctl pbpaste $U)\" = clip322 ]"
+          echo "::notice::QA322 $R"
+          for c in h264 hevc; do
+            xcrun simctl io "$U" recordVideo --codec $c --force $c.mp4 > $c.log 2>&1 & P=$!
+            sleep 3; xcrun simctl openurl "$U" "maps://?q=$c"; sleep 5; kill -INT $P; wait $P; r=$?
+            echo "::notice::QA322 video $c rc=$r size=$(stat -f %z $c.mp4 2>/dev/null) secs=$(mdls -raw -name kMDItemDurationSeconds $c.mp4 2>/dev/null) log=[$(tail -1 $c.log | cut -c1-160)]"
+          done
+          xcrun simctl shutdown all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa322
+          path: |
+            ${{ runner.temp }}/shot.png
+            ${{ runner.temp }}/*.mp4
