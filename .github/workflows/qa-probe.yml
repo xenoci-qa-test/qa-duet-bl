@@ -1,21 +1,64 @@
 name: qa-probe
 on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
 defaults:
   run:
     shell: bash {0}
 jobs:
-  probe:
+  app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          clean: false
-      - name: what survived the last run
+          repository: nalexn/clean-architecture-swiftui
+      - name: simulator recording, push, permissions
         run: |
-          out=""
-          for d in Pods node_modules .build "$HOME/Library/Developer/Xcode/DerivedData/probe" "$HOME/Library/Caches/ms-playwright" "$HOME/.npm" "$HOME/.gradle" "$HOME/.pub-cache" "$HOME/Library/Caches/Homebrew"; do
-            out="$out ${d/#$HOME/~}=$(cat "$d/probe_marker" 2>/dev/null || echo none)"
-            mkdir -p "$d"; echo "run$GITHUB_RUN_NUMBER" > "$d/probe_marker" || out="$out(nowrite)"
-          done
-          echo "::notice::PROBE run=$GITHUB_RUN_NUMBER free=$(df -h . | tail -1 | awk '{print $4}')$out"
+          t() { local n=$1 a=$(date +%s) out r; shift; out=$("$@" 2>&1); r=$?; echo "::notice::SIM $n rc=$r secs=$(( $(date +%s) - a )) $(echo "$out" | grep -v '^ *$' | tail -1 | cut -c1-140)"; return $r; }
+          t boot xcrun simctl bootstatus "iPhone 17" -b
+          t build xcodebuild build -quiet -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/dd" || exit 1
+          app=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          id=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
+          t install xcrun simctl install booted "$app"
+          t photos xcrun simctl privacy booted grant photos "$id"
+          t location xcrun simctl location booted set 37.5665,126.9780
+          t clock xcrun simctl status_bar booted override --time 9:41 --batteryLevel 100
+          xcrun simctl io booted recordVideo --codec h264 --force "$RUNNER_TEMP/v.mp4" > v.log 2>&1 & v=$!
+          sleep 3
+          t launch xcrun simctl launch booted "$id"
+          sleep 5
+          echo '{"aps":{"alert":{"title":"QA","body":"hello"}}}' > p.apns
+          t push xcrun simctl push booted "$id" p.apns
+          t dark xcrun simctl ui booted appearance dark
+          sleep 4
+          kill -INT $v; wait $v; r=$?
+          echo "::notice::SIM video rc=$r bytes=$(stat -f %z "$RUNNER_TEMP/v.mp4" 2>/dev/null) $(mdls -name kMDItemDurationSeconds "$RUNNER_TEMP/v.mp4" 2>/dev/null) $(which ffprobe) last=[$(tail -1 v.log | cut -c1-120)]"
+          t shot xcrun simctl io booted screenshot "$RUNNER_TEMP/s.png"
+          test -s "$RUNNER_TEMP/v.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sim
+          path: |
+            ${{ runner.temp }}/v.mp4
+            ${{ runner.temp }}/s.png
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: apple/swift-argument-parser
+          sparse-checkout: Sources
+          fetch-depth: 0
+          filter: blob:none
+      - name: OIDC claims, partial clone, summary
+        run: |
+          echo "::notice::GIT files=$(git ls-files -t | grep -c '^H') skipped=$(git ls-files -t | grep -c '^S') commits=$(git rev-list --count HEAD) dirs=[$(ls | tr '\n' ' ')]"
+          a=$(date +%s); git show --stat HEAD~20 > /dev/null; echo "::notice::GIT lazy fetch rc=$? secs=$(( $(date +%s) - a ))"
+          tok=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=qa" | jq -r .value); echo "::add-mask::$tok"
+          echo "::notice::OIDC $(echo "$tok" | cut -d. -f2 | tr '_-' '/+' | awk '{while(length($0)%4)$0=$0"=";print}' | base64 -d | jq -c '{iss,aud,runner_environment,repository_visibility,event_name}')"
+          echo "::notice::ENV RUNNER_ENVIRONMENT=$RUNNER_ENVIRONMENT RUNNER_OS=$RUNNER_OS RUNNER_ARCH=$RUNNER_ARCH ImageOS=$ImageOS ImageVersion=$ImageVersion CI=$CI TOOL_CACHE=$RUNNER_TOOL_CACHE"
+          printf '### 요약 표\n| a | b |\n|---|---|\n| 1 | 한글 |\n' >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning file=Sources/a.swift,line=3,title=QA::warning on purpose"
