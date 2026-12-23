@@ -8,22 +8,25 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 9
+    timeout-minutes: 7
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: cancel qa-sticky at different moments, then rerun it
+      - name: cancel qa-sticky while it waits, then rerun it
         run: |
-          R="repos/$GITHUB_REPOSITORY"
-          job() { gh api "$R/actions/runs/$1/attempts/$2/jobs" --jq '.jobs[0] | [.status, (.conclusion // "-"), .created_at, .started_at, (.completed_at // "-"), (.runner_name // "-")] | join(" ")' 2>/dev/null; }
-          for hold in 0 6 20; do
+          R="repos/$GITHUB_REPOSITORY"; t0=$(date +%s)
+          say() { echo "::notice::KICK t=$(( $(date +%s) - t0 )) $*"; }
+          job() { gh api "$R/actions/runs/$1/attempts/$2/jobs" --jq '.jobs[0] | [.status, (.conclusion // "-"), .created_at, .started_at, (.runner_name // "-")] | join(" ")' 2>&1 | tail -1 | cut -c1-200; }
+          for hold in 2 15; do
             last=$(gh api "$R/actions/workflows/qa-sticky.yml/runs?per_page=1" --jq '.workflow_runs[0].id')
-            gh api -X POST "$R/actions/workflows/qa-sticky.yml/dispatches" -f ref=main > /dev/null; echo "dispatch rc=$?"
+            say "dispatch [$(gh api -X POST "$R/actions/workflows/qa-sticky.yml/dispatches" -f ref=main 2>&1 | tail -1 | cut -c1-150)]"
             id=$last; for i in $(seq 1 15); do id=$(gh api "$R/actions/workflows/qa-sticky.yml/runs?per_page=1" --jq '.workflow_runs[0].id'); [ "$id" != "$last" ] && break; sleep 1; done
-            sleep $hold; st=$(job $id 1)
-            gh api -X POST "$R/actions/runs/$id/cancel" > /dev/null; c=$?; a=$(date +%s)
-            until [ "$(gh api "$R/actions/runs/$id" --jq .status)" = completed ]; do sleep 2; [ $(( $(date +%s) - a )) -gt 60 ] && break; done
-            b=$(date +%s); gh api -X POST "$R/actions/runs/$id/rerun" > /dev/null; r=$?
-            until job $id 2 | grep -q '^completed'; do sleep 3; [ $(( $(date +%s) - b )) -gt 110 ] && break; done
-            echo "::notice::KICK hold=$hold run=$id at_cancel=[$st] cancel rc=$c took=$(( b - a ))s try1=[$(job $id 1)] rerun rc=$r waited=$(( $(date +%s) - b ))s try2=[$(job $id 2)]"
+            sleep $hold; say "hold=$hold run=$id job=[$(job $id 1)]"
+            say "cancel [$(gh api -X POST "$R/actions/runs/$id/cancel" 2>&1 | tail -1 | cut -c1-150)]"
+            for i in $(seq 1 20); do s=$(gh api "$R/actions/runs/$id" --jq '.status + " " + (.conclusion // "-")'); [ "${s%% *}" = completed ] && break; sleep 2; done
+            say "after cancel run=[$s] job=[$(job $id 1)]"
+            [ "${s%% *}" = completed ] || continue
+            say "rerun [$(gh api -X POST "$R/actions/runs/$id/rerun" 2>&1 | tail -1 | cut -c1-150)]"
+            for i in $(seq 1 30); do j=$(job $id 2); case "$j" in completed*) break;; esac; sleep 3; done
+            say "try2 job=[$j]"
           done
