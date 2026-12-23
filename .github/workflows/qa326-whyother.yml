@@ -1,0 +1,37 @@
+name: qa326-whyother
+on: workflow_dispatch
+jobs:
+  w:
+    name: other ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [node, python, cargo, notfound, swiftrun]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - if: matrix.mode == 'node'
+        run: |
+          mkdir -p "$RUNNER_TEMP/n" && cd "$RUNNER_TEMP/n"
+          printf 'const test = require("node:test");\nconst assert = require("node:assert");\ntest("adds numbers", () => {\n  assert.strictEqual(1 + 1, 3);\n});\n' > add.test.js
+          node --test
+      - if: matrix.mode == 'python'
+        run: |
+          mkdir -p "$RUNNER_TEMP/p" && cd "$RUNNER_TEMP/p"
+          printf 'import unittest\n\nclass AddTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(1 + 1, 3)\n' > test_add.py
+          python3 -m unittest
+      - if: matrix.mode == 'cargo'
+        run: |
+          cd "$RUNNER_TEMP" && cargo new --lib c326 && cd c326
+          printf 'pub fn add(a: i32, b: i32) -> i32 { a - b }\n\n#[test]\nfn adds() {\n    assert_eq!(add(1, 1), 2);\n}\n' > src/lib.rs
+          cargo test
+      - if: matrix.mode == 'notfound'
+        run: |
+          echo "deploying"
+          my-missing-tool --version
+      - if: matrix.mode == 'swiftrun'
+        run: |
+          mkdir -p "$RUNNER_TEMP/r326/Sources/r326" && cd "$RUNNER_TEMP/r326"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "r326", targets: [.executableTarget(name: "r326")])\n' > Package.swift
+          printf 'import Foundation\nprint("starting")\nguard ProcessInfo.processInfo.environment["API_KEY_326"] != nil else {\n  fatalError("API_KEY_326 is not set")\n}\n' > Sources/r326/main.swift
+          swift run
