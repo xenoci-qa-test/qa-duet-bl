@@ -6,35 +6,13 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: wikimedia/wikipedia-ios
-          clean: false
-      - name: look
+      - name: sizes
         run: |
           say() { echo "::notice::QA354 $*"; }
-          say "mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) chip=[$(sysctl -n machdep.cpu.brand_string)] commit=$(git rev-parse --short HEAD) files=$(git ls-files | wc -l | tr -d ' ') swift=$(git ls-files '*.swift' | wc -l | tr -d ' ')"
-          say "before dd=$(du -sh dd 2>/dev/null | cut -f1) pk=$(du -sh pk 2>/dev/null | cut -f1) runs=$(cat .qa354 2>/dev/null | wc -l | tr -d ' ')"
-          say "schemes=[$(xcodebuild -list -json -project Wikipedia.xcodeproj 2>/dev/null | python3 -c 'import json,sys; t=sys.stdin.read(); print(" ".join(json.loads(t[t.index("{"):])["project"]["schemes"])[:300])')]"
-      - name: build
-        run: |
-          say() { echo "::notice::QA354 $*"; }
-          scripts/setup_bundle_id ci; say "setup rc=$?"
-          a=$(date +%s); xcodebuild -resolvePackageDependencies -project Wikipedia.xcodeproj -scheme Wikipedia -clonedSourcePackagesDirPath pk > r.log 2>&1; say "resolve rc=$? secs=$(( $(date +%s) - a ))"
-          a=$(date +%s); xcodebuild build -project Wikipedia.xcodeproj -scheme Wikipedia -destination 'generic/platform=iOS Simulator' -derivedDataPath dd -clonedSourcePackagesDirPath pk -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > b.log 2>&1; r=$?
-          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -cE '^(SwiftCompile|CompileC) ' b.log) warnings=$(grep -c 'warning:' b.log)"
-          grep -hE 'error:|BUILD (FAILED|SUCCEEDED)' r.log b.log | sort -u | head -5 | cut -c1-300 | while read -r l; do say "line $l"; done
-          say "app=[$(find dd/Build/Products -maxdepth 2 -name '*.app' -exec du -sh {} + 2>/dev/null | head -2 | tr '\t\n' ' ;')] dd=$(du -sh dd | cut -f1) pk=$(du -sh pk | cut -f1)"
-          date >> .qa354
-          exit $r
-      - name: launch
-        run: |
-          say() { echo "::notice::QA354 $*"; }
-          app=$(find dd/Build/Products -maxdepth 2 -name 'Wikipedia.app' | head -1)
-          id=$(xcrun simctl list devices available | grep -E '^ *iPhone 17 \(' | tail -1 | grep -oE '[0-9A-F-]{36}')
-          a=$(date +%s); perl -e 'alarm 120; exec @ARGV' xcrun simctl bootstatus "$id" -b > /dev/null 2>&1; say "boot rc=$? secs=$(( $(date +%s) - a ))"
-          xcrun simctl install "$id" "$app"; say "install rc=$?"
-          say "launch $(perl -e 'alarm 60; exec @ARGV' xcrun simctl launch "$id" "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" 2>&1 | tail -1 | cut -c1-200)"
-          sleep 8; xcrun simctl io "$id" screenshot /tmp/w.png > /dev/null 2>&1; say "shot rc=$? bytes=$(stat -f %z /tmp/w.png)"
+          say "run=$GITHUB_RUN_NUMBER workspace=$(du -sh . | cut -f1) items=$(ls -A | wc -l | tr -d ' ')"
+          say "disk $(df -h "$HOME/Library/Developer/Xcode/DerivedData/" | tail -1 | awk '{print "size="$2, "used="$3, "free="$4}')"
+          for d in Library/Developer/Xcode/DerivedData Library/Caches/org.swift.swiftpm Library/Caches/CocoaPods .cocoapods; do
+            say "$d=$(du -sh "$HOME/$d/" 2>/dev/null | cut -f1)"
+          done
