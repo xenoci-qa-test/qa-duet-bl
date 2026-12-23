@@ -1,0 +1,88 @@
+name: qa337-storekit
+on: workflow_dispatch
+jobs:
+  s:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Make project
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p "$RUNNER_TEMP/k337/App" "$RUNNER_TEMP/k337/Tests" && cd "$RUNNER_TEMP/k337"
+          cat > App/App.swift <<'SW'
+          import SwiftUI
+          @main struct K337: App { var body: some Scene { WindowGroup { Text("shop") } } }
+          SW
+          cat > Tests/Shop.storekit <<'J'
+          {"identifier":"33700001","nonRenewingSubscriptions":[],"products":[
+            {"displayPrice":"4.99","familyShareable":false,"internalID":"33700002","localizations":[{"description":"All features","displayName":"Pro","locale":"en_US"}],"productID":"dev.example.pro","referenceName":"Pro","type":"NonConsumable"}],
+           "settings":{},
+           "subscriptionGroups":[{"id":"33700003","localizations":[],"name":"Club","subscriptions":[
+            {"adHocOffers":[],"codeOffers":[],"displayPrice":"2.99","familyShareable":false,"groupNumber":1,"internalID":"33700004","introductoryOffer":null,"localizations":[{"description":"Monthly","displayName":"Club","locale":"en_US"}],"productID":"dev.example.club","recurringSubscriptionPeriod":"P1M","referenceName":"Club","subscriptionGroupID":"33700003","type":"RecurringSubscription"}]}],
+           "version":{"major":3,"minor":0}}
+          J
+          cat > Tests/ShopTests.swift <<'SW'
+          import XCTest
+          import StoreKit
+          import StoreKitTest
+          @MainActor final class ShopTests: XCTestCase {
+            var session: SKTestSession!
+            override func setUp() async throws {
+              let url = try XCTUnwrap(Bundle(for: ShopTests.self).url(forResource: "Shop", withExtension: "storekit"))
+              session = try SKTestSession(contentsOf: url)
+              session.resetToDefaultState(); session.disableDialogs = true; session.clearTransactions()
+            }
+            private func owned(_ id: String) async -> Bool {
+              for await r in Transaction.currentEntitlements { if case .verified(let t) = r, t.productID == id { return true } }
+              return false
+            }
+            func testLoadProducts() async throws {
+              let p = try await Product.products(for: ["dev.example.pro", "dev.example.club"])
+              print("ZZ products=\(p.map { "\($0.id):\($0.displayPrice)" }.sorted()) END")
+              XCTAssertEqual(p.count, 2)
+            }
+            func testBuyAndRefund() async throws {
+              let before = await owned("dev.example.pro"); XCTAssertFalse(before)
+              let t = try await session.buyProduct(identifier: "dev.example.pro")
+              let after = await owned("dev.example.pro"); XCTAssertTrue(after)
+              try session.refundTransaction(identifier: UInt(t.id))
+              try await Task.sleep(for: .seconds(2))
+              let refunded = await owned("dev.example.pro"); XCTAssertFalse(refunded)
+            }
+            func testSubscriptionRenews() async throws {
+              let t = try await session.buyProduct(identifier: "dev.example.club")
+              try session.forceRenewalOfSubscription(productIdentifier: "dev.example.club")
+              try await Task.sleep(for: .seconds(2))
+              var n = 0
+              for await r in Transaction.all { if case .verified(let x) = r, x.originalID == t.originalID { n += 1 } }
+              print("ZZ renewals=\(n) END"); XCTAssertGreaterThanOrEqual(n, 2)
+            }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: K337
+          options: { deploymentTarget: { iOS: "17.2" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0" } }
+          targets:
+            K337:
+              type: application
+              platform: iOS
+              sources: [App]
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.k337 } }
+            K337Tests:
+              type: bundle.unit-test
+              platform: iOS
+              sources: [{ path: Tests, excludes: ["*.storekit"] }, { path: Tests/Shop.storekit, buildPhase: resources }]
+              dependencies: [{ target: K337 }]
+          schemes:
+            K337:
+              build: { targets: { K337: all } }
+              test: { targets: [K337Tests] }
+          Y
+          xcodegen generate -q
+      - name: Test
+        run: |
+          cd "$RUNNER_TEMP/k337" && set -o pipefail
+          xcodebuild test -scheme K337 -destination 'platform=iOS Simulator,name=iPhone 17' | tee t.log
+      - if: always()
+        run: grep -oE 'ZZ .* END' "$RUNNER_TEMP/k337/t.log" | sort -u | sed 's/^/::notice::QA337 /'; grep -E "Test Case.*(passed|failed)" "$RUNNER_TEMP/k337/t.log" | sort -u | sed 's/^/::notice::QA337 /'
