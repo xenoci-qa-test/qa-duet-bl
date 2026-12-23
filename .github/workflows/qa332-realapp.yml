@@ -1,0 +1,143 @@
+name: qa332-realapp
+on: workflow_dispatch
+jobs:
+  app:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make project
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p app332/App app332/Widget app332/Tests app332/UITests && cd app332
+          cat > App/Item.swift <<'SW'
+          import Foundation
+          import SwiftData
+          @Model final class Item {
+            var title: String
+            var price: Double
+            init(title: String, price: Double) { self.title = title; self.price = price }
+          }
+          func total(_ items: [Item]) -> Double { items.reduce(0) { $0 + $1.price } }
+          SW
+          cat > App/App332.swift <<'SW'
+          import SwiftUI
+          import SwiftData
+          struct ListView: View {
+            @Environment(\.modelContext) private var context
+            @Query private var items: [Item]
+            var body: some View {
+              VStack {
+                Text("Shopping list").accessibilityIdentifier("header")
+                Text(verbatim: "\(items.count)").accessibilityIdentifier("count")
+                Text(verbatim: total(items).formatted(.currency(code: "USD"))).accessibilityIdentifier("total")
+                Button("Add item") { context.insert(Item(title: "Milk", price: 2.5)) }.accessibilityIdentifier("add")
+              }
+            }
+          }
+          @main struct App332: App {
+            var body: some Scene { WindowGroup { ListView() }.modelContainer(for: Item.self, inMemory: true) }
+          }
+          SW
+          cat > App/Localizable.xcstrings <<'J'
+          {"sourceLanguage":"en","version":"1.0","strings":{
+            "Shopping list":{"localizations":{"ko":{"stringUnit":{"state":"translated","value":"장보기 목록"}}}},
+            "Add item":{"localizations":{"ko":{"stringUnit":{"state":"translated","value":"항목 추가"}}}}}}
+          J
+          cat > Widget/Widget332.swift <<'SW'
+          import WidgetKit
+          import SwiftUI
+          struct Entry: TimelineEntry { let date: Date }
+          struct Provider: TimelineProvider {
+            func placeholder(in context: Context) -> Entry { Entry(date: .now) }
+            func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) { completion(Entry(date: .now)) }
+            func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) { completion(Timeline(entries: [Entry(date: .now)], policy: .never)) }
+          }
+          @main struct Widget332: Widget {
+            var body: some WidgetConfiguration {
+              StaticConfiguration(kind: "Widget332", provider: Provider()) { entry in
+                Text(entry.date, style: .time).containerBackground(.background, for: .widget)
+              }
+            }
+          }
+          SW
+          cat > Tests/Tests.swift <<'SW'
+          import XCTest
+          import SwiftData
+          @testable import App332
+          final class ModelTests: XCTestCase {
+            @MainActor func testInsertAndTotal() throws {
+              let c = try ModelContainer(for: Item.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+              c.mainContext.insert(Item(title: "A", price: 2.5)); c.mainContext.insert(Item(title: "B", price: 4))
+              let all = try c.mainContext.fetch(FetchDescriptor<Item>())
+              XCTAssertEqual(all.count, 2); XCTAssertEqual(total(all), 6.5)
+            }
+            func testKoreanStringIsBundled() throws {
+              let path = try XCTUnwrap(Bundle.main.path(forResource: "ko", ofType: "lproj"))
+              XCTAssertEqual(Bundle(path: path)?.localizedString(forKey: "Add item", value: nil, table: nil), "항목 추가")
+            }
+          }
+          SW
+          cat > UITests/UITests.swift <<'SW'
+          import XCTest
+          final class FlowTests: XCTestCase {
+            @MainActor private func run(_ args: [String], header: String, total: String) {
+              let app = XCUIApplication(); app.launchArguments = args; app.launch()
+              XCTAssertTrue(app.staticTexts["header"].waitForExistence(timeout: 30))
+              XCTAssertEqual(app.staticTexts["header"].label, header)
+              app.buttons["add"].tap(); app.buttons["add"].tap()
+              XCTAssertEqual(app.staticTexts["count"].label, "2")
+              XCTAssertEqual(app.staticTexts["total"].label, total)
+            }
+            @MainActor func testEnglish() { run(["-AppleLanguages", "(en)", "-AppleLocale", "en_US"], header: "Shopping list", total: "$5.00") }
+            @MainActor func testKorean() { run(["-AppleLanguages", "(ko)", "-AppleLocale", "ko_KR"], header: "장보기 목록", total: "US$5.00") }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: App332
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", MARKETING_VERSION: "1.0", CURRENT_PROJECT_VERSION: "1", CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            App332:
+              type: application
+              platform: iOS
+              sources: [App]
+              dependencies: [{ target: Widget332 }]
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.app332, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+            Widget332:
+              type: app-extension
+              platform: iOS
+              sources: [Widget]
+              info: { path: Widget/Info.plist, properties: { CFBundleShortVersionString: "1.0", CFBundleVersion: "1", NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension } } }
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.app332.widget } }
+            App332Tests:
+              type: bundle.unit-test
+              platform: iOS
+              sources: [Tests]
+              dependencies: [{ target: App332 }]
+            App332UITests:
+              type: bundle.ui-testing
+              platform: iOS
+              sources: [UITests]
+              dependencies: [{ target: App332 }]
+          schemes:
+            App332:
+              build: { targets: { App332: all } }
+              test: { targets: [App332Tests, App332UITests] }
+          Y
+          xcodegen generate -q
+          echo "::notice::QA332 fs=$(stat -f %T . 2>/dev/null; df . | tail -1 | awk '{print $1}') dd=$(ls ~/Library/Developer/Xcode/DerivedData 2>/dev/null | grep -c App332)"
+          echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Build for testing
+        run: cd app332 && xcodebuild build-for-testing -scheme App332 -destination 'platform=iOS Simulator,name=iPhone 17'
+      - run: echo "::notice::QA332 build secs=$(( $(date +%s) - T ))"; echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Test
+        run: cd app332 && xcodebuild test-without-building -scheme App332 -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath "$RUNNER_TEMP/r332.xcresult"
+      - if: always()
+        run: |
+          echo "::notice::QA332 test secs=$(( $(date +%s) - T )) $(xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/r332.xcresult" 2>/dev/null | grep -E '"(passedTests|failedTests|result)"' | tr -d '\n ' )"; echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Archive
+        run: |
+          cd app332 && xcodebuild archive -quiet -scheme App332 -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/a.xcarchive"
+          A="$RUNNER_TEMP/a.xcarchive/Products/Applications/App332.app"
+          echo "::notice::QA332 archive secs=$(( $(date +%s) - T )) widget=$([ -d "$A/PlugIns/Widget332.appex" ] && echo yes || echo no) ko=$([ -f "$A/ko.lproj/Localizable.strings" ] && echo yes || echo no) size_kb=$(du -sk "$A" | cut -f1)"
