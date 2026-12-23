@@ -1,0 +1,58 @@
+name: qa333-snapshot
+on: workflow_dispatch
+jobs:
+  snap:
+    name: snap ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    env:
+      N: ${{ matrix.n }}
+    steps:
+      - shell: bash {0}
+        run: |
+          W="$RUNNER_TEMP/s333"; rm -rf "$W"; mkdir -p "$W/Sources/S333" "$W/Tests/S333Tests" && cd "$W"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "S333", platforms: [.iOS(.v17)], products: [.library(name: "S333", targets: ["S333"])], dependencies: [.package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.17.0")], targets: [.target(name: "S333"), .testTarget(name: "S333Tests", dependencies: ["S333", .product(name: "SnapshotTesting", package: "swift-snapshot-testing")])])\n' > Package.swift
+          cat > Sources/S333/Card.swift <<'SW'
+          import SwiftUI
+          public struct Card: View {
+            public init() {}
+            public var body: some View {
+              VStack(alignment: .leading, spacing: 8) {
+                Label("Morning run", systemImage: "figure.run").font(.title2.bold())
+                Text("5.2 km, 28 min. 아침 달리기").foregroundStyle(.secondary)
+                ProgressView(value: 0.6)
+                RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors: [.orange, .pink], startPoint: .leading, endPoint: .trailing)).frame(height: 40).shadow(radius: 4)
+              }.padding().frame(width: 320).background(Color(white: 0.97))
+            }
+          }
+          SW
+          cat > Tests/S333Tests/CardTests.swift <<'SW'
+          import XCTest
+          import SwiftUI
+          import SnapshotTesting
+          import S333
+          final class CardTests: XCTestCase {
+            @MainActor func testCard() { assertSnapshot(of: Card(), as: .image(layout: .sizeThatFits, traits: .init(displayScale: 3))) }
+            @MainActor func testCardDark() { assertSnapshot(of: Card().environment(\.colorScheme, .dark), as: .image(layout: .sizeThatFits, traits: .init(displayScale: 3))) }
+          }
+          SW
+          D='platform=iOS Simulator,name=iPhone 17'
+          t() { a=$(date +%s); xcodebuild test -scheme S333 -destination "$D" -derivedDataPath dd > "$1.log" 2>&1; r=$?; echo "::notice::QA333 n=$N $1 rc=$r secs=$(( $(date +%s) - a )) $(grep -E 'Executed [0-9]+ test' "$1.log" | tail -1 | xargs | cut -c1-90) $(grep -m1 -E 'error:' "$1.log" | sed 's#/Users/[^ ]*/##' | cut -c1-160)"; }
+          TEST_RUNNER_SNAPSHOT_TESTING_RECORD=all t record
+          t verify
+          for p in Tests/S333Tests/__Snapshots__/CardTests/*.png; do
+            sips -s format bmp "$p" --out /tmp/x.bmp > /dev/null 2>&1
+            echo "::notice::QA333 n=$N $(basename "$p") pixels=$(shasum -a 256 /tmp/x.bmp | cut -c1-12) size=$(sips -g pixelWidth -g pixelHeight "$p" | awk '/pixel/ {print $2}' | xargs)"
+          done
+          sed -i '' 's/cornerRadius: 12/cornerRadius: 14/' Sources/S333/Card.swift
+          t changed
+          xcrun simctl shutdown all
+          echo "::notice::QA333 n=$N chip=$(sysctl -n machdep.cpu.brand_string)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-${{ matrix.n }}
+          path: ${{ runner.temp }}/s333/Tests/S333Tests/__Snapshots__
