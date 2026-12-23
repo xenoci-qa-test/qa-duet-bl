@@ -1,0 +1,37 @@
+name: qa318-tzfix
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          for d in ~/Library/Developer/CoreSimulator/Devices/*/; do
+            rt=$(plutil -extract runtime raw "$d/device.plist" 2>/dev/null | sed 's/.*SimRuntime\.//'); p="$d/data/Library/Preferences/.GlobalPreferences.plist"
+            echo "$rt=$(plutil -extract AppleLocale raw "$p" 2>/dev/null | grep -E '^[a-zA-Z_-]+$' || echo unset)"
+          done | sort | uniq -c | xargs echo > /tmp/loc.txt
+          echo "::notice::QA318 sim_locales=[$(cat /tmp/loc.txt)] host_locale=$(defaults read -g AppleLocale 2>/dev/null) host_langs=$(defaults read -g AppleLanguages 2>/dev/null | tr -d '\n ')"
+          mkdir -p /tmp/z318/Sources/Z318 /tmp/z318/Tests/Z318Tests && cd /tmp/z318
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Z318", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "Z318", targets: ["Z318"])], targets: [.target(name: "Z318"), .testTarget(name: "Z318Tests", dependencies: ["Z318"])])\n' > Package.swift
+          echo 'public let x = 1' > Sources/Z318/Z.swift
+          cat > Tests/Z318Tests/T.swift <<'SW'
+          import XCTest
+          final class T: XCTestCase {
+            func testTZ() {
+              let n = NumberFormatter(); n.numberStyle = .currency
+              let d = DateFormatter(); d.dateStyle = .short; d.timeStyle = .short
+              print("ZZ tz=\(TimeZone.current.identifier) locale=\(Locale.current.identifier) price=\(n.string(from: 1234.5)!) date=\(d.string(from: Date(timeIntervalSince1970: 1_800_000_000))) END")
+            }
+          }
+          SW
+          g() { grep -oE 'ZZ .* END' "$1" | head -1; }
+          D='platform=iOS Simulator,name=iPhone 17'
+          xcodebuild test -scheme Z318 -destination "$D" -derivedDataPath dd > a.log 2>&1; echo "::notice::QA318 as_is rc=$? [$(g a.log)]"
+          sudo -n systemsetup -settimezone UTC > /tmp/tz.log 2>&1; echo "::notice::QA318 settimezone rc=$? now=$(readlink /etc/localtime | sed 's#.*/zoneinfo/##')"
+          xcodebuild test -scheme Z318 -destination platform=macOS -derivedDataPath dd > b.log 2>&1; echo "::notice::QA318 fixed_mac rc=$? [$(g b.log)]"
+          xcrun simctl shutdown all
+          xcodebuild test -scheme Z318 -destination "$D" -derivedDataPath dd -testLanguage en -testRegion US > c.log 2>&1; echo "::notice::QA318 fixed_sim rc=$? [$(g c.log)]"
+          xcrun simctl shutdown all
