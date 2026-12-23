@@ -1,0 +1,24 @@
+name: qa359-spmhome
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  dotbuild:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps: &steps
+      - uses: actions/checkout@v4
+        with:
+          repository: apple/swift-nio
+          ref: 2.86.0
+      - run: |
+          if [ "$GITHUB_JOB" = home ]; then B="$HOME/Library/Developer/Xcode/DerivedData/nio359"; else B="$PWD/.build"; fi
+          had=$(du -sh "$B" 2>/dev/null | cut -f1)
+          a=$(date +%s); perl -e 'alarm 360; exec @ARGV' swift build --scratch-path "$B" > b.log 2>&1; r=$?
+          echo "::notice::QA359 $GITHUB_JOB run=$GITHUB_RUN_NUMBER mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) chip=[$(sysctl -n machdep.cpu.brand_string)] before=${had:-none} rc=$r secs=$(( $(date +%s) - a )) last=[$(tail -1 b.log | cut -c1-150)] after=$(du -sh "$B" | cut -f1)"
+          exit $r
+  home:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps: *steps
