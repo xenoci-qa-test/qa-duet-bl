@@ -1,0 +1,83 @@
+name: qa341-a11y
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  a11y:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 9
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          W="$RUNNER_TEMP/a341"; mkdir -p "$W/App" "$W/UITests" && cd "$W"
+          cat > App/App.swift <<'SW'
+          import SwiftUI
+          struct Good: View { var body: some View { VStack(spacing: 24) { Text("Welcome").font(.title); Button("Continue") {}.font(.title2).padding() } } }
+          struct Bad: View { var body: some View { VStack(spacing: 24) { Text("Pale words").font(.system(size: 12)).foregroundStyle(Color(white: 0.85)); Button {} label: { Image(systemName: "xmark").font(.system(size: 8)) }.accessibilityLabel("") } } }
+          struct Info: View {
+            @Environment(\.colorScheme) private var scheme
+            @Environment(\.dynamicTypeSize) private var size
+            var body: some View { Text(verbatim: "\(scheme) \(size)").accessibilityIdentifier("info") }
+          }
+          @main struct A341: App {
+            var body: some Scene { WindowGroup { switch ProcessInfo.processInfo.environment["PAGE"] { case "bad": Bad(); case "info": Info(); default: Good() } } }
+          }
+          SW
+          cat > UITests/UI.swift <<'SW'
+          import XCTest
+          final class UI: XCTestCase {
+            @MainActor private func launch(_ page: String) -> XCUIApplication { let a = XCUIApplication(); a.launchEnvironment["PAGE"] = page; a.launch(); return a }
+            @MainActor private func audit(_ page: String) throws -> [String] {
+              let a = launch(page); XCTAssertTrue(a.buttons.firstMatch.waitForExistence(timeout: 30)); var found = [String]()
+              try a.performAccessibilityAudit { found.append($0.compactDescription); return true }
+              print("AUDIT \(page) n=\(found.count) \(found)"); return found
+            }
+            @MainActor func testGood() throws { XCTAssertEqual(try audit("good"), []) }
+            @MainActor func testBadIsCaught() throws { XCTAssertFalse(try audit("bad").isEmpty) }
+            @MainActor func testInfo() { let t = launch("info").staticTexts["info"]; XCTAssertTrue(t.waitForExistence(timeout: 30)); print("INFO [\(t.label)]") }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: A341
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            A341:
+              type: application
+              platform: iOS
+              sources: [App]
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.a341, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+            A341UITests:
+              type: bundle.ui-testing
+              platform: iOS
+              sources: [UITests]
+              dependencies: [{ target: A341 }]
+          schemes:
+            A341:
+              build: { targets: { A341: all } }
+              test: { targets: [A341UITests] }
+          Y
+          xcodegen generate -q
+          D='platform=iOS Simulator,name=iPhone 17'; a=$(date +%s)
+          xcodebuild build-for-testing -quiet -scheme A341 -destination "$D" -derivedDataPath dd > b.log 2>&1; echo "::notice::QA341 build rc=$? secs=$(( $(date +%s) - a )) $(grep -m1 'error:' b.log | cut -c1-200)"
+          run() { n=$1; shift; a=$(date +%s); xcodebuild test-without-building -scheme A341 -destination "$D" -derivedDataPath dd "$@" > "$n.log" 2>&1; echo "::notice::QA341 $n rc=$? secs=$(( $(date +%s) - a )) pass=$(grep -cE "Test Case .* passed" "$n.log") $(grep -hoE '(AUDIT|INFO) .*' "$n.log" | sort -u | tr '\n' ' ' | cut -c1-420) $(grep -m1 'error:' "$n.log" | cut -c1-200)"; }
+          run audit -parallel-testing-enabled NO -only-testing:A341UITests/UI/testGood -only-testing:A341UITests/UI/testBadIsCaught
+          U=$(xcrun simctl list devices available | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}'); xcrun simctl bootstatus "$U" -b > /dev/null 2>&1
+          for s in 'light large' 'dark accessibility-extra-extra-extra-large'; do
+            set -- $s; xcrun simctl ui "$U" appearance $1; xcrun simctl ui "$U" content_size $2
+            D="id=$U"; run "info_$1" -parallel-testing-enabled NO -only-testing:A341UITests/UI/testInfo
+          done
+  alloc:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"; printf 'import Foundation\nvar k = [[UInt8]]()\nfor _ in 0..<200 { k.append([UInt8](repeating: 1, count: 4096)); usleep(5000) }\nprint(k.count)\n' > m.swift
+          swiftc m.swift -o plain; cp plain signed
+          printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>' > e.plist
+          codesign -f -s - --entitlements e.plist signed 2>/dev/null; echo "::notice::QA341 codesign rc=$?"
+          for n in signed plain signed; do
+            rm -rf t.trace; a=$(date +%s); perl -e 'alarm 30; exec @ARGV' xctrace record --template Allocations --output t.trace --launch -- "$PWD/$n" > x.log 2>&1 < /dev/null
+            echo "::notice::QA341 alloc $n rc=$? secs=$(( $(date +%s) - a )) [$(grep -vE '^\s*$' x.log | tail -1 | cut -c1-160)]"
+          done
