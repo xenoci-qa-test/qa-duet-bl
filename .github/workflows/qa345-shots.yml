@@ -1,0 +1,71 @@
+name: qa345-shots
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  shots:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/s345/App /tmp/s345/UI && cd /tmp/s345
+          printf 'import SwiftUI\n@main struct A: App { var body: some Scene { WindowGroup { VStack { Text(Date(timeIntervalSince1970: 0), format: .dateTime.weekday(.wide)).accessibilityIdentifier("day"); Image(systemName: "globe").font(.system(size: 120)) } } } }\n' > App/A.swift
+          cat > UI/U.swift <<'SW'
+          import XCTest
+          final class U: XCTestCase {
+            @MainActor private func shot(_ lang: String, _ region: String) {
+              let a = XCUIApplication(); a.launchArguments = ["-AppleLanguages", "(\(lang))", "-AppleLocale", region]; a.launch()
+              XCTAssertTrue(a.staticTexts["day"].waitForExistence(timeout: 40))
+              let t = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); t.name = "home-\(lang)"; t.lifetime = .keepAlways; add(t)
+              print("SHOT \(lang) \(a.staticTexts["day"].label)")
+            }
+            @MainActor func testEN() { shot("en", "en_US") }
+            @MainActor func testKO() { shot("ko", "ko_KR") }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: S345
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            S345: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.s345, INFOPLIST_KEY_UILaunchScreen_Generation: YES } } }
+            S345UI: { type: bundle.ui-testing, platform: iOS, sources: [UI], dependencies: [{ target: S345 }] }
+          schemes:
+            S345: { build: { targets: { S345: all } }, test: { targets: [S345UI] } }
+          Y
+          xcodegen generate -q
+          pick() { xcrun simctl list devices available | grep -E "$1" | head -1 | sed -E 's/^ *//; s/ \([0-9A-F-]{36}\).*//'; }
+          P1=$(pick 'iPhone [0-9]+ Pro Max \('); P2=$(pick 'iPhone [0-9]+ \('); P3=$(pick 'iPad Pro 13'); echo "::notice::QA345 devices=[$P1 | $P2 | $P3]"
+          a=$(date +%s); xcodebuild build-for-testing -quiet -scheme S345 -destination 'generic/platform=iOS Simulator' -derivedDataPath dd > b.log 2>&1; echo "::notice::QA345 build rc=$? secs=$(( $(date +%s) - a )) $(grep -m1 'error:' b.log | cut -c1-250)"
+          a=$(date +%s); perl -e 'alarm 360; exec @ARGV' xcodebuild test-without-building -scheme S345 -derivedDataPath dd -destination "platform=iOS Simulator,name=$P1" -destination "platform=iOS Simulator,name=$P2" -destination "platform=iOS Simulator,name=$P3" -resultBundlePath r.xcresult > t.log 2>&1 < /dev/null
+          echo "::notice::QA345 test rc=$? secs=$(( $(date +%s) - a )) [$(xcrun xcresulttool get test-results summary --path r.xcresult 2>/dev/null | grep -E '"(passedTests|failedTests|result)"' | tr -d '\n ' | cut -c1-200)] err=[$(grep -m2 'error:' t.log | tr '\n' ' ' | cut -c1-400)]"
+          xcrun xcresulttool export attachments --path r.xcresult --output-path out > x.log 2>&1; echo "::notice::QA345 export rc=$? png=$(ls out/*.png 2>/dev/null | wc -l | tr -d ' ') $(tail -1 x.log | cut -c1-150)"
+          for p in out/*.png; do echo "$(sips -g pixelWidth -g pixelHeight "$p" 2>/dev/null | awk '/pixel/{print $2}' | paste -sd x -) $(( $(stat -f %z "$p") / 1024 ))KB"; done | sort | while read -r l; do echo "::notice::QA345 png $l"; done
+          python3 -c 'import json
+          for t in json.load(open("out/manifest.json")):
+            for x in t["attachments"]: print("::notice::QA345 meta", x.get("suggestedHumanReadableName"), x.get("deviceName"))'
+          echo "::notice::QA345 load=$(sysctl -n vm.loadavg) mem=$(memory_pressure -Q 2>/dev/null | tail -1)"
+  catalyst:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/c345/App /tmp/c345/Tests && cd /tmp/c345
+          printf 'import SwiftUI\nfunc kind() -> String {\n#if targetEnvironment(macCatalyst)\n  "catalyst"\n#else\n  "ios"\n#endif\n}\n@main struct A: App { var body: some Scene { WindowGroup { Text(kind()) } } }\n' > App/A.swift
+          printf 'import XCTest\nimport UIKit\n@testable import C345\nfinal class T: XCTestCase { @MainActor func testKind() { print("KIND \\(kind()) idiom=\\(UIDevice.current.userInterfaceIdiom.rawValue) mac=\\(ProcessInfo.processInfo.isMacCatalystApp)"); XCTAssertEqual(kind(), "catalyst") } }\n' > Tests/T.swift
+          cat > project.yml <<'Y'
+          name: C345
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", SUPPORTS_MACCATALYST: YES, CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            C345: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.c345 } } }
+            C345Tests: { type: bundle.unit-test, platform: iOS, sources: [Tests], dependencies: [{ target: C345 }] }
+          schemes:
+            C345: { build: { targets: { C345: all } }, test: { targets: [C345Tests] } }
+          Y
+          xcodegen generate -q; a=$(date +%s)
+          perl -e 'alarm 200; exec @ARGV' xcodebuild test -scheme C345 -destination 'platform=macOS,arch=arm64,variant=Mac Catalyst' > t.log 2>&1 < /dev/null
+          echo "::notice::QA345 catalyst rc=$? secs=$(( $(date +%s) - a )) [$(grep -m1 -oE 'KIND .*' t.log)] [$(grep -oE 'TEST (SUCCEEDED|FAILED)' t.log | tail -1)] err=[$(grep -m2 'error:' t.log | tr '\n' ' ' | cut -c1-400)]"
