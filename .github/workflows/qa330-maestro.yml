@@ -1,0 +1,44 @@
+name: qa330-maestro
+on: workflow_dispatch
+jobs:
+  maestro:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 9
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: 1
+      MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: "true"
+    steps:
+      - shell: bash {0}
+        run: |
+          cd "$RUNNER_TEMP"; export HOMEBREW_NO_AUTO_UPDATE=1
+          a=$(date +%s); brew install mobile-dev-inc/tap/maestro > b.log 2>&1; r=$?; [ $r -ne 0 ] && tail -4 b.log
+          echo "::notice::QA330 maestro_install rc=$r secs=$(( $(date +%s) - a )) version=$(maestro --version 2>/dev/null | tail -1 | cut -c1-40) java=$(java -version 2>&1 | head -1 | cut -c1-60)"
+          U=$(xcrun simctl list devices available | grep -m1 'iPhone 17 (' | grep -oE '[0-9A-F-]{36}'); xcrun simctl bootstatus "$U" -b > /dev/null 2>&1
+          printf 'appId: com.apple.Preferences\n---\n- launchApp\n- tapOn: "General"\n- assertVisible: "About"\n- takeScreenshot: about\n' > ok.yaml
+          printf 'appId: com.apple.Preferences\n---\n- launchApp\n- assertVisible: "No Such Row 330"\n' > bad.yaml
+          for n in ok bad; do
+            a=$(date +%s); perl -e 'alarm 180; exec @ARGV' maestro --udid "$U" test $n.yaml > $n.log 2>&1; r=$?
+            echo "::notice::QA330 flow_$n rc=$r secs=$(( $(date +%s) - a )) last=[$(grep -vE '^\s*$' $n.log | tail -2 | tr '\n' ' ' | cut -c1-260)]"
+          done
+          ls -la about.png 2>/dev/null | awk '{print "::notice::QA330 screenshot size=" $5}'
+          xcrun simctl shutdown all
+  langs:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - run: echo "::notice::QA330 java secs=$(( $(date +%s) - T )) [$(java -version 2>&1 | head -1)]"; echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with: { go-version: stable, cache: false }
+      - run: echo "::notice::QA330 go secs=$(( $(date +%s) - T )) [$(go version)]"; echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: echo "::notice::QA330 python secs=$(( $(date +%s) - T )) [$(python --version)]"; echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: echo "::notice::QA330 node secs=$(( $(date +%s) - T )) [$(node --version)]"; echo "T=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.4" }
+      - run: echo "::notice::QA330 ruby secs=$(( $(date +%s) - T )) [$(ruby --version)]"
