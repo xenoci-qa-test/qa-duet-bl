@@ -1,0 +1,48 @@
+name: qa-test
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  app:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: nalexn/clean-architecture-swiftui
+      - name: simulator tests with coverage, serial then parallel
+        run: |
+          P=$(ls -d *.xcodeproj | head -1); S=${P%.xcodeproj}
+          common=(-project "$P" -scheme "$S" -destination 'platform=iOS Simulator,name=iPhone 17' -enableCodeCoverage YES)
+          a=$(date +%s); xcodebuild build-for-testing "${common[@]}" > b.log 2>&1; r=$?
+          echo "::notice::TEST run=$GITHUB_RUN_NUMBER cpu=$(sysctl -n hw.ncpu) build rc=$r secs=$(( $(date +%s) - a ))"
+          bad=$r
+          for mode in NO YES; do
+            a=$(date +%s); xcodebuild test-without-building "${common[@]}" -parallel-testing-enabled $mode -parallel-testing-worker-count 2 -resultBundlePath "$RUNNER_TEMP/$mode.xcresult" > "$mode.log" 2>&1; r=$?
+            [ $r = 0 ] || bad=1
+            cov=$(xcrun xccov view --report --only-targets "$RUNNER_TEMP/$mode.xcresult" 2>&1 | grep '\.app ' | tr -s ' ' | head -1)
+            echo "::notice::TEST parallel=$mode rc=$r secs=$(( $(date +%s) - a )) passed=$(grep -cE "^Test case .* passed|✔ Test " "$mode.log") cov=[$cov] last=[$(grep -v '^ *$' "$mode.log" | tail -1 | cut -c1-120)]"
+          done
+          echo "### coverage: $cov" >> "$GITHUB_STEP_SUMMARY"
+          exit $bad
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: retry a flaky test, then fail on purpose
+        run: |
+          rm -rf Flaky; mkdir -p Flaky/Sources/Flaky Flaky/Tests/FlakyTests; cd Flaky
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "Flaky", targets: [.target(name: "Flaky"), .testTarget(name: "FlakyTests", dependencies: ["Flaky"])])' > Package.swift
+          echo 'public func total(_ a: Int, _ b: Int) -> Int { a + b }' > Sources/Flaky/Flaky.swift
+          cat > Tests/FlakyTests/FlakyTests.swift <<'T'
+          import XCTest
+          @testable import Flaky
+          final class FlakyTests: XCTestCase {
+              static var tries = 0
+              func testFlaky() { Self.tries += 1; XCTAssertGreaterThan(Self.tries, 1, "first try always fails") }
+              func testTotal() { XCTAssertEqual(total(2, 2), 5, "wrong on purpose") }
+              func testOk() { XCTAssertEqual(total(1, 1), 2) }
+          }
+          T
+          xcodebuild test -scheme Flaky -destination 'platform=macOS,arch=arm64' -retry-tests-on-failure -test-iterations 3 -test-repetition-relaunch-enabled NO
