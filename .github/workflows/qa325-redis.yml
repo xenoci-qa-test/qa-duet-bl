@@ -1,0 +1,42 @@
+name: qa325-redis
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"; export HOMEBREW_NO_AUTO_UPDATE=1; brew install redis > b.log 2>&1 || tail -3 b.log
+          who() { sudo -n lsof -nP -iTCP:$1 -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1"("$3")"$9}' | sort -u | tr '\n' ' '; }
+          tries() { ok=0; first=none; err=""; for i in $(seq 1 20); do o=$(redis-cli -h "$2" -p "$3" ping 2>&1); if [ "$o" = PONG ]; then ok=$((ok+1)); [ $first = none ] && first=$i; else err="$o"; fi; sleep 0.5; done; echo "::notice::QA325 $1 ok=$ok/20 first=$first err=[$(echo "$err" | cut -c1-140)]"; }
+          echo "::notice::QA325 before 6379=[$(who 6379)] 6390=[$(who 6390)]"
+          redis-server --port 6390 --save '' --daemonize yes --logfile "$PWD/r1.log" > /dev/null
+          tries direct_v4 127.0.0.1 6390
+          tries direct_localhost localhost 6390
+          brew services start redis > s.log 2>&1
+          tries service_v4 127.0.0.1 6379
+          echo "::notice::QA325 after 6379=[$(who 6379)] service=$(brew services list | awk '$1=="redis" {print $2}' | tr -dc 'a-z')"
+          tail -4 "$(brew --prefix)/var/log/redis.log" 2>/dev/null | cut -c1-200
+          brew services stop redis > /dev/null 2>&1; redis-cli -p 6390 shutdown nosave
+          python3 - <<'PY'
+          import socket, threading, time
+          def go(delay):
+              s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(64)
+              def serve():
+                  while True:
+                      try: c, _ = s.accept()
+                      except OSError: return
+                      threading.Thread(target=lambda k: (k.recv(8), k.sendall(b"ok"), k.close()), args=(c,), daemon=True).start()
+              threading.Thread(target=serve, daemon=True).start(); bad = {}
+              for _ in range(500):
+                  try:
+                      c = socket.create_connection(s.getsockname(), 3)
+                      if delay: time.sleep(delay)
+                      c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1); c.sendall(b"hi"); assert c.recv(2) == b"ok"; c.close()
+                  except Exception as e: bad[repr(e)[:80]] = bad.get(repr(e)[:80], 0) + 1
+              s.close(); return bad
+          print("::notice::QA325 loopback_500 bad=%s delayed bad=%s" % (go(0), go(0.002)))
+          PY
