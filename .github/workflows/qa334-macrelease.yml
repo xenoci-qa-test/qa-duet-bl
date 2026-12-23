@@ -1,0 +1,67 @@
+name: qa334-macrelease
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  r:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/r334"; rm -rf "$W"; mkdir -p "$W/App" "$W/Kit" "$W/Helper" && cd "$W"
+          t() { n=$1; shift; a=$(date +%s); perl -e 'alarm 120; exec @ARGV' "$@" > "$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA334 $n rc=$r secs=$(( $(date +%s) - a )) $([ $r -ne 0 ] && grep -vE '^\s*$' "$n.log" | tail -2 | tr '\n' ' ' | cut -c1-300)"; }
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > brew.log 2>&1 || tail -3 brew.log
+          echo 'public enum Kit { public static let word = "kit334" }' > Kit/Kit.swift
+          echo 'print("helper334")' > Helper/main.swift
+          cat > App/main.swift <<'SW'
+          import AppKit
+          import Kit334
+          let p = Process(); p.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/Helper334")
+          let pipe = Pipe(); p.standardOutput = pipe; try p.run(); p.waitUntilExit()
+          let said = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!.trimmingCharacters(in: .whitespacesAndNewlines)
+          try "\(Kit.word) \(said)".write(toFile: NSTemporaryDirectory() + "out334.txt", atomically: true, encoding: .utf8)
+          SW
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>\n' > App.entitlements
+          cat > project.yml <<'Y'
+          name: Rel334
+          options: { deploymentTarget: { macOS: "14.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", CODE_SIGNING_ALLOWED: NO, MARKETING_VERSION: "1.2.3", CURRENT_PROJECT_VERSION: "45" } }
+          targets:
+            Kit334: { type: framework, platform: macOS, sources: [Kit], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.kit334 } } }
+            Helper334: { type: tool, platform: macOS, sources: [Helper] }
+            Rel334:
+              type: application
+              platform: macOS
+              sources: [App]
+              settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.rel334 } }
+              dependencies: [{ target: Kit334 }, { target: Helper334, copy: { destination: executables } }]
+          Y
+          t generate xcodegen generate
+          t archive xcodebuild archive -project Rel334.xcodeproj -scheme Rel334 -destination generic/platform=macOS -archivePath a.xcarchive
+          cp -R a.xcarchive/Products/Applications/Rel334.app . || { tail -5 archive.log; exit 1; }
+          PW=$(uuidgen); K="$W/ci334.keychain-db"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout k.pem -out c.pem -subj '/CN=QA334 Signing' -addext 'keyUsage=critical,digitalSignature' -addext 'extendedKeyUsage=critical,codeSigning' > ssl.log 2>&1
+          openssl pkcs12 -export -legacy -inkey k.pem -in c.pem -out c.p12 -passout "pass:$PW" >> ssl.log 2>&1
+          t keychain_create security create-keychain -p "$PW" "$K"
+          security unlock-keychain -p "$PW" "$K"; security set-keychain-settings -lut 1200 "$K"
+          t cert_import security import c.p12 -k "$K" -P "$PW" -T /usr/bin/codesign
+          t partition_list security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PW" "$K"
+          H=$(security find-identity -p codesigning "$K" | grep -m1 'QA334 Signing' | awk '{print $2}')
+          S="codesign --force --options runtime --timestamp=none --keychain $K --sign $H"
+          t sign_framework $S Rel334.app/Contents/Frameworks/Kit334.framework
+          t sign_helper $S Rel334.app/Contents/MacOS/Helper334
+          t sign_app $S --entitlements App.entitlements Rel334.app
+          t verify codesign --verify --deep --strict --verbose=2 Rel334.app
+          echo "::notice::QA334 flags=[$(codesign -dvv Rel334.app 2>&1 | grep -E 'flags|Authority' | tr '\n' ' ' | cut -c1-200)] archs=$(lipo -archs Rel334.app/Contents/MacOS/Rel334)"
+          rm -f "$TMPDIR/out334.txt"
+          t zip ditto -c -k --keepParent Rel334.app Rel334.zip
+          mkdir x && t unzip ditto -x -k Rel334.zip x
+          t verify_after_zip codesign --verify --deep --strict x/Rel334.app
+          t run_app x/Rel334.app/Contents/MacOS/Rel334
+          echo "::notice::QA334 app_said=[$(cat "$TMPDIR/out334.txt" 2>/dev/null)] want=[kit334 helper334]"
+          t timestamp codesign --force --options runtime --timestamp --keychain "$K" --sign "$H" x/Rel334.app/Contents/MacOS/Helper334
+          t gatekeeper spctl --assess --type execute -vv x/Rel334.app
+          t notarytool_no_profile xcrun notarytool submit Rel334.zip --keychain-profile none334
+          t stapler xcrun stapler validate x/Rel334.app
+          security delete-keychain "$K"
