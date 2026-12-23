@@ -1,0 +1,24 @@
+name: qa358-homedd
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  app:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: wikimedia/wikipedia-ios
+      - name: build
+        run: |
+          say() { echo "::notice::QA358 $*"; }
+          D="$HOME/Library/Developer/Xcode/DerivedData/wiki358"
+          say "run=$GITHUB_RUN_NUMBER mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) chip=[$(sysctl -n machdep.cpu.brand_string)] before dd=$(du -sh "$D" 2>/dev/null | cut -f1) mtimes=$(git ls-files -z '*.swift' | xargs -0 stat -f '%m %N' | shasum | cut -c1-8)"
+          scripts/setup_bundle_id ci; say "setup rc=$?"
+          a=$(date +%s); xcodebuild -resolvePackageDependencies -project Wikipedia.xcodeproj -scheme Wikipedia -derivedDataPath "$D" > r.log 2>&1; say "resolve rc=$? secs=$(( $(date +%s) - a ))"
+          a=$(date +%s); xcodebuild build -project Wikipedia.xcodeproj -scheme Wikipedia -destination 'generic/platform=iOS Simulator' -derivedDataPath "$D" -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > b.log 2>&1; r=$?
+          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -cE '^(SwiftCompile|CompileC) ' b.log) dd=$(du -sh "$D" | cut -f1)"
+          grep -hE 'error:|BUILD (FAILED|SUCCEEDED)' r.log b.log | sort -u | head -5 | cut -c1-300 | while read -r l; do say "line $l"; done
+          exit $r
