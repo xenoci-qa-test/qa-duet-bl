@@ -1,0 +1,27 @@
+name: qa331-injected
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  i:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          hide() { perl -pe 's{//[^/\@\s]*\@}{//***\@}g; s/(basic|bearer)\s+\S+/$1 ***/gi; s/((token|passw|secret|auth|key)[^\s=:]*)\s*[=:]\s*\S+/$1=***/gi'; }
+          echo "::notice::QA331 env_names=[$(compgen -e | grep -vE '^(GITHUB|RUNNER|ACTIONS|INPUT|STATE)_' | sort | tr '\n' ' ' | cut -c1-1500)]"
+          for f in ~/.gitconfig /etc/gitconfig ~/.npmrc ~/.config/pip/pip.conf ~/.pip/pip.conf ~/.gemrc ~/.bundle/config ~/.cargo/config.toml ~/.config/go/env "$HOME/Library/Application Support/go/env" ~/.curlrc ~/.netrc ~/.m2/settings.xml ~/.gradle/gradle.properties ~/.gradle/init.gradle ~/.swiftpm/configuration/mirrors.json ~/.swiftpm/configuration/registries.json ~/.cocoapods/config.yaml ~/.config/uv/uv.toml; do
+            [ -f "$f" ] && case "$f" in *netrc) echo "::notice::QA331 has $(basename $f) lines=$(wc -l < "$f" | xargs)";; *) echo "::notice::QA331 has $(echo "$f" | sed "s#$HOME#~#") [$(hide < "$f" | tr -s '\n\t ' ' ' | cut -c1-500)]";; esac
+          done
+          echo "::notice::QA331 npm_registry=$(npm config get registry | hide) pip_index=[$(python3 -m pip config list 2>/dev/null | hide | tr '\n' ' ')] gem_sources=[$(gem sources 2>/dev/null | grep http | tr '\n' ' ')] goproxy=${GOPROXY:-none}"
+      - run: |
+          W="$RUNNER_TEMP/k331"; mkdir -p "$W" && cd "$W"
+          bad() { grep -oE '(https?|git|ssh)://[^"/ ]+' "$1" 2>/dev/null | sed -E 's#//[^@]*@#//***@#' | sort | uniq -c | tr -s '\n ' ' '; }
+          mkdir n && (cd n && npm init -y > /dev/null && npm i left-pad > n.log 2>&1; echo "::notice::QA331 package-lock rc=$? hosts=[$(bad package-lock.json)]")
+          printf 'source "https://rubygems.org"\ngem "rainbow"\n' > Gemfile; bundle config set --local path v > /dev/null; bundle install > b.log 2>&1; echo "::notice::QA331 Gemfile.lock rc=$? hosts=[$(bad Gemfile.lock)]"
+          (cargo new c331 > /dev/null 2>&1 && cd c331 && cargo add itoa > c.log 2>&1 && cargo generate-lockfile >> c.log 2>&1; echo "::notice::QA331 Cargo.lock rc=$? hosts=[$(bad Cargo.lock)]")
+          mkdir -p s/Sources/s && cd s && printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "s", dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0")], targets: [.executableTarget(name: "s", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])])\n' > Package.swift && echo 'print(1)' > Sources/s/main.swift
+          swift package resolve > s.log 2>&1; echo "::notice::QA331 Package.resolved rc=$? hosts=[$(bad Package.resolved)]"; cd ..
+          python3 -m pip download --no-deps --no-binary :none: -d p six > p.log 2>&1; echo "::notice::QA331 pip rc=$? hosts=[$(bad p.log)]"
+          git clone -q --depth 1 https://github.com/apple/swift-argument-parser g > /dev/null 2>&1; echo "::notice::QA331 clone_remote=[$(git -C g remote get-url origin)]"
