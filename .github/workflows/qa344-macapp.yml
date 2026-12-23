@@ -1,0 +1,82 @@
+name: qa344-macapp
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  bundle:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          W=/tmp/m344; mkdir -p "$W" && cd "$W"
+          n() { echo "::notice::QA344 $*"; }
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          pl() { printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>%s</dict></plist>' "$1"; }
+          k() { printf '<key>%s</key><string>%s</string>' "$1" "$2"; }
+          cat > proto.swift <<'SW'
+          import Foundation
+          @objc(EchoProto) protocol EchoProto { func up(_ s: String, reply: @escaping (String) -> Void) }
+          SW
+          mkdir -p svc app url && cat > svc/main.swift <<'SW'
+          import Foundation
+          final class Svc: NSObject, NSXPCListenerDelegate, EchoProto {
+            func up(_ s: String, reply: @escaping (String) -> Void) { reply(s.uppercased()) }
+            func listener(_ l: NSXPCListener, shouldAcceptNewConnection c: NSXPCConnection) -> Bool { c.exportedInterface = NSXPCInterface(with: EchoProto.self); c.exportedObject = self; c.resume(); return true }
+          }
+          let d = Svc(); let l = NSXPCListener.service(); l.delegate = d; l.resume()
+          SW
+          cat > app/main.swift <<'SW'
+          import Foundation
+          func w(_ p: String) -> String { do { try "x".write(toFile: p, atomically: false, encoding: .utf8); return "ok" } catch { return "denied" } }
+          print("container=\(NSHomeDirectory().contains("/Containers/")) inside=\(w(NSHomeDirectory() + "/in.txt")) outside=\(w("/Users/Shared/out344.txt"))")
+          let c = NSXPCConnection(serviceName: "dev.example.m344.svc"); c.remoteObjectInterface = NSXPCInterface(with: EchoProto.self); c.resume()
+          let s = DispatchSemaphore(value: 0)
+          let p = c.remoteObjectProxyWithErrorHandler { print("xpc error \($0)"); s.signal() } as! EchoProto
+          p.up("hello") { print("xpc \($0)"); s.signal() }
+          if s.wait(timeout: .now() + 15) == .timedOut { print("xpc timeout") }
+          SW
+          cat > url/main.swift <<'SW'
+          import AppKit
+          final class D: NSObject, NSApplicationDelegate { func application(_ a: NSApplication, open urls: [URL]) { try? urls[0].absoluteString.write(toFile: "/tmp/m344/url.txt", atomically: true, encoding: .utf8); a.terminate(nil) } }
+          let d = D(); NSApplication.shared.delegate = d; NSApplication.shared.run()
+          SW
+          A=Box.app/Contents; X=$A/XPCServices/dev.example.m344.svc.xpc/Contents; U=Link.app/Contents; mkdir -p $A/MacOS $X/MacOS $U/MacOS
+          swiftc proto.swift app/main.swift -o $A/MacOS/Box & swiftc proto.swift svc/main.swift -o $X/MacOS/svc & swiftc url/main.swift -o $U/MacOS/Link & wait
+          pl "$(k CFBundleIdentifier dev.example.m344)$(k CFBundleExecutable Box)$(k CFBundlePackageType APPL)$(k CFBundleShortVersionString 1.0)$(k CFBundleVersion 1)" > $A/Info.plist
+          pl "$(k CFBundleIdentifier dev.example.m344.svc)$(k CFBundleExecutable svc)$(k CFBundlePackageType 'XPC!')<key>XPCService</key><dict>$(k ServiceType Application)</dict>" > $X/Info.plist
+          pl "$(k CFBundleIdentifier dev.example.m344.link)$(k CFBundleExecutable Link)$(k CFBundlePackageType APPL)<key>CFBundleURLTypes</key><array><dict>$(k CFBundleURLName l)<key>CFBundleURLSchemes</key><array><string>m344</string></array></dict></array>" > $U/Info.plist
+          pl '<key>com.apple.security.app-sandbox</key><true/>' > e.plist
+          codesign -f -s - --entitlements e.plist $A/XPCServices/*.xpc 2>/dev/null; codesign -f -s - --entitlements e.plist Box.app 2>/dev/null; codesign -f -s - Link.app 2>/dev/null
+          n "codesign box=$(codesign --verify --deep --strict Box.app 2>&1 && echo ok) link=$(codesign --verify --strict Link.app 2>&1 && echo ok)"
+          a=$(date +%s); lim 40 Box.app/Contents/MacOS/Box > d.txt 2>&1; n "sandbox direct rc=$? secs=$(( $(date +%s) - a )) [$(tr '\n' ' ' < d.txt | cut -c1-400)]"
+          a=$(date +%s); lim 40 open -n -W --stdout "$W/o.txt" --stderr "$W/oe.txt" Box.app > op.txt 2>&1; n "sandbox open rc=$? secs=$(( $(date +%s) - a )) [$(cat o.txt op.txt oe.txt 2>/dev/null | tr '\n' ' ' | cut -c1-400)]"
+          pkgbuild --quiet --root Link.app --identifier dev.example.m344.link --version 1.0 --install-location /Applications/Link344.app l.pkg > pk.txt 2>&1; n "pkgbuild rc=$? $(tail -1 pk.txt | cut -c1-150)"
+          a=$(date +%s); lim 60 sudo -n installer -pkg l.pkg -target / > in.txt 2>&1; n "installer rc=$? secs=$(( $(date +%s) - a )) receipt=$(pkgutil --pkgs | grep -c dev.example.m344) [$(tail -1 in.txt | cut -c1-150)]"
+          rm -rf Link.app; sleep 2; a=$(date +%s); lim 20 open 'm344://item/7?q=a' > ou.txt 2>&1; r=$?; for i in 1 2 3 4 5 6 7 8 9 10; do [ -f url.txt ] && break; sleep 1; done; n "url rc=$r secs=$(( $(date +%s) - a )) got=[$(cat url.txt 2>&1 | cut -c1-120)] [$(cut -c1-200 ou.txt | head -1)]"
+          L=~/Library/LaunchAgents/dev.example.a344.plist; mkdir -p ~/Library/LaunchAgents
+          pl "$(k Label dev.example.a344)<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>date &gt;&gt; /tmp/m344/agent.txt</string></array><key>RunAtLoad</key><true/><key>StartInterval</key><integer>10</integer>" > $L
+          launchctl bootstrap gui/$(id -u) $L > la.txt 2>&1; r=$?; sleep 22; n "agent bootstrap rc=$r runs=$(wc -l < agent.txt 2>/dev/null | tr -d ' ') [$(head -1 la.txt | cut -c1-150)]"; launchctl bootout gui/$(id -u)/dev.example.a344; n "agent bootout rc=$?"
+          sudo -n rm -rf /Applications/Link344.app; rm -f $L
+  catalyst:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/c344/App /tmp/c344/Tests && cd /tmp/c344
+          printf 'import SwiftUI\nfunc kind() -> String {\n#if targetEnvironment(macCatalyst)\n  "catalyst"\n#else\n  "ios"\n#endif\n}\n@main struct A: App { var body: some Scene { WindowGroup { Text(kind()) } } }\n' > App/A.swift
+          printf 'import XCTest\nimport UIKit\n@testable import C344\nfinal class T: XCTestCase { @MainActor func testKind() { print("KIND \\(kind()) idiom=\\(UIDevice.current.userInterfaceIdiom.rawValue) mac=\\(ProcessInfo.processInfo.isMacCatalystApp)"); XCTAssertEqual(kind(), "catalyst") } }\n' > Tests/T.swift
+          cat > project.yml <<'Y'
+          name: C344
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", SUPPORTS_MACCATALYST: YES, CODE_SIGN_IDENTITY: "-", CODE_SIGN_STYLE: Manual } }
+          targets:
+            C344: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.c344 } } }
+            C344Tests: { type: bundle.unit-test, platform: iOS, sources: [Tests], dependencies: [{ target: C344 }] }
+          schemes:
+            C344: { build: { targets: { C344: all } }, test: { targets: [C344Tests] } }
+          Y
+          xcodegen generate -q; a=$(date +%s)
+          perl -e 'alarm 200; exec @ARGV' xcodebuild test -scheme C344 -destination 'platform=macOS,arch=arm64,variant=Mac Catalyst' > t.log 2>&1 < /dev/null
+          echo "::notice::QA344 catalyst rc=$? secs=$(( $(date +%s) - a )) [$(grep -m1 -oE 'KIND .*' t.log)] [$(grep -oE 'TEST (SUCCEEDED|FAILED)' t.log | tail -1)] err=[$(grep -m2 'error:' t.log | tr '\n' ' ' | cut -c1-400)]"
