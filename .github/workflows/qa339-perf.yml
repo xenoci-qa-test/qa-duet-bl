@@ -1,0 +1,52 @@
+name: qa339-perf
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    name: perf ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    env:
+      N: ${{ matrix.n }}
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/p339"; mkdir -p "$W/Sources/P339" "$W/Sources/spin" "$W/Tests/P339Tests" && cd "$W"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "P339", platforms: [.macOS(.v14)], targets: [.target(name: "P339"), .executableTarget(name: "spin", dependencies: ["P339"]), .testTarget(name: "P339Tests", dependencies: ["P339"])])\n' > Package.swift
+          cat > Sources/P339/Work.swift <<'SW'
+          public func work(_ n: Int = 400_000) -> Int {
+            var x: UInt64 = 88172645463325252; var a = [UInt64](); a.reserveCapacity(n)
+            for _ in 0..<n { x ^= x << 13; x ^= x >> 7; x ^= x << 17; a.append(x) }
+            a.sort(); return Int(truncatingIfNeeded: a[n / 2])
+          }
+          SW
+          printf 'import P339\nvar s = 0\nfor _ in 0..<40 { s &+= work() }\nprint(s != 0)\n' > Sources/spin/main.swift
+          cat > Tests/P339Tests/T.swift <<'SW'
+          import XCTest
+          import P339
+          final class T: XCTestCase {
+            func testMetrics() {
+              let o = XCTMeasureOptions(); o.iterationCount = 10
+              measure(metrics: [XCTClockMetric(), XCTCPUMetric(), XCTMemoryMetric()], options: o) { XCTAssertNotEqual(work(), 0) }
+            }
+          }
+          SW
+          swift test -c release > t.log 2>&1; r=$?
+          grep -E 'measured \[' t.log | sed -E 's/.*measured \[([^]]*)\] average: ([0-9.]+), relative standard deviation: ([0-9.]+%).*/\1 avg=\2 rsd=\3/' | while read -r l; do echo "::notice::QA339 n=$N $l"; done
+          echo "::notice::QA339 n=$N test rc=$r chip=$(sysctl -n machdep.cpu.brand_string) cpus=$(sysctl -n hw.ncpu) load=$(sysctl -n vm.loadavg | tr -d '{}' | xargs)"
+          B=$(swift build -c release --show-bin-path)/spin; swift build -c release > /dev/null 2>&1
+          a=$(python3 -c 'import time,subprocess,sys
+          t=[]
+          for _ in range(5):
+            s=time.time(); subprocess.run([sys.argv[1]],stdout=subprocess.DEVNULL); t.append(time.time()-s)
+          print("min=%.3f max=%.3f" % (min(t),max(t)))' "$B"); echo "::notice::QA339 n=$N spin_secs $a"
+          for T in 'Time Profiler' 'Allocations'; do
+            s=$(date +%s); perl -e 'alarm 60; exec @ARGV' xctrace record --template "$T" --output "/tmp/${T// /}.trace" --launch -- "$B" > x.log 2>&1; r=$?
+            rows=$(xctrace export --input "/tmp/${T// /}.trace" --xpath '/trace-toc/run/data/table[@schema="time-profile"]' 2>/dev/null | grep -c '<row>')
+            echo "::notice::QA339 n=$N xctrace [$T] rc=$r secs=$(( $(date +%s) - s )) rows=$rows $([ $r -ne 0 ] && grep -vE '^\s*$' x.log | tail -2 | tr '\n' ' ' | cut -c1-220)"
+          done
