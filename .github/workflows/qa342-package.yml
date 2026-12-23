@@ -1,0 +1,76 @@
+name: qa342-package
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/P342"; mkdir -p "$W"/{Sources/P342/{Resources,P342.docc},Sources/gen,Plugins/{GenPlugin,Hello},Tests/P342Tests} && cd "$W"
+          cat > Package.swift <<'SW'
+          // swift-tools-version:6.0
+          import PackageDescription
+          let package = Package(name: "P342", platforms: [.macOS(.v14)], products: [.library(name: "P342", targets: ["P342"])], targets: [
+            .executableTarget(name: "gen"),
+            .plugin(name: "GenPlugin", capability: .buildTool(), dependencies: ["gen"]),
+            .plugin(name: "Hello", capability: .command(intent: .custom(verb: "hello", description: "Writes a file"), permissions: [.writeToPackageDirectory(reason: "test")])),
+            .target(name: "P342", resources: [.process("Resources")], plugins: ["GenPlugin"]),
+            .testTarget(name: "P342Tests", dependencies: ["P342"])])
+          SW
+          cat > Sources/gen/main.swift <<'SW'
+          import Foundation
+          try "public let generatedValue = 342\n".write(toFile: CommandLine.arguments[1], atomically: true, encoding: .utf8)
+          SW
+          cat > Plugins/GenPlugin/p.swift <<'SW'
+          import PackagePlugin
+          @main struct GenPlugin: BuildToolPlugin {
+            func createBuildCommands(context: PluginContext, target: Target) async throws -> [Command] {
+              let out = context.pluginWorkDirectoryURL.appending(path: "Generated.swift")
+              return [.buildCommand(displayName: "gen", executable: try context.tool(named: "gen").url, arguments: [out.path()], outputFiles: [out])]
+            }
+          }
+          SW
+          cat > Plugins/Hello/p.swift <<'SW'
+          import PackagePlugin
+          import Foundation
+          @main struct Hello: CommandPlugin {
+            func performCommand(context: PluginContext, arguments: [String]) async throws {
+              try "hi".write(to: context.package.directoryURL.appending(path: "hello.txt"), atomically: true, encoding: .utf8)
+              do { try "x".write(toFile: "/tmp/outside342", atomically: true, encoding: .utf8); print("OUTSIDE allowed") } catch { print("OUTSIDE blocked") }
+            }
+          }
+          SW
+          echo '{"name":"한글 값"}' > Sources/P342/Resources/data.json
+          printf '# ``P342``\n\nA small library.\n\n## Topics\n\n- ``greeting()``\n' > Sources/P342/P342.docc/P342.md
+          cat > Sources/P342/L.swift <<'SW'
+          import Foundation
+          /// Returns the bundled name.
+          public func greeting() throws -> String {
+            let d = try Data(contentsOf: Bundle.module.url(forResource: "data", withExtension: "json")!)
+            return try JSONDecoder().decode([String: String].self, from: d)["name"]!
+          }
+          SW
+          cat > Tests/P342Tests/T.swift <<'SW'
+          import Testing
+          import P342
+          @Suite struct S {
+            @Test func resourceAndGenerated() throws { #expect(try greeting() == "한글 값"); #expect(generatedValue == 342) }
+            @Test(arguments: 1...20) func many(_ n: Int) async throws { try await Task.sleep(for: .milliseconds(200)); #expect(n * 2 / 2 == n) }
+            @Test(.disabled("skip on purpose")) func off() { Issue.record("ran") }
+          }
+          SW
+          s() { n=$1; want=$2; shift 2; a=$(date +%s); perl -e 'alarm 120; exec @ARGV' "$@" > "/tmp/$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA342 $n rc=$r secs=$(( $(date +%s) - a )) found=[$(grep -E "$want" "/tmp/$n.log" | tail -2 | tr '\n' ' ' | cut -c1-260)] err=[$(grep -m1 'error:' "/tmp/$n.log" | cut -c1-260)]"; }
+          s test 'Test run with' swift test
+          s testxml 'Test run with' swift test --skip-build --xunit-output /tmp/x.xml
+          echo "::notice::QA342 xunit files=[$(ls /tmp/x*.xml 2>/dev/null | tr '\n' ' ')] cases=$(cat /tmp/x*.xml 2>/dev/null | grep -o '<testcase' | wc -l | tr -d ' ')"
+          s command 'OUTSIDE' swift package --allow-writing-to-package-directory hello
+          echo "::notice::QA342 command wrote=[$(cat hello.txt 2>&1 | cut -c1-80)]"
+          s release 'Build complete' swift build -c release
+          s xcb_test 'TEST SUCCEEDED|Test run with|must be enabled' xcodebuild test -scheme P342 -destination platform=macOS,arch=arm64 -derivedDataPath /tmp/dd342 -skipPackagePluginValidation
+          s docbuild 'BUILD DOCUMENTATION SUCCEEDED|SUCCEEDED' xcodebuild docbuild -scheme P342 -destination platform=macOS,arch=arm64 -derivedDataPath /tmp/dd342 -skipPackagePluginValidation
+          A=$(find /tmp/dd342 -name '*.doccarchive' -maxdepth 6 | head -1)
+          s static '.' xcrun docc process-archive transform-for-static-hosting "$A" --output-path /tmp/site342 --hosting-base-path p342
+          echo "::notice::QA342 docs archive=[$(basename "$A")] html=$(find /tmp/site342 -name index.html | wc -l | tr -d ' ') greeting=$(find /tmp/site342 -path '*greeting*' -name '*.json' | wc -l | tr -d ' ')"
