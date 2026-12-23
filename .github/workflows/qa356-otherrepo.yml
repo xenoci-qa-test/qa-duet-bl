@@ -1,0 +1,35 @@
+name: qa356-otherrepo
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  keep:
+    name: ${{ matrix.kind }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: own, repo: xenoci-qa-test/qa-duet-bl, path: . }
+          - { kind: other-root, repo: nalexn/clean-architecture-swiftui, path: . }
+          - { kind: other-sub, repo: nalexn/clean-architecture-swiftui, path: app }
+    env:
+      K: ${{ matrix.kind }}
+      P: ${{ matrix.path }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: before
+        run: |
+          say() { echo "::notice::QA356 $K $*"; }
+          say "before items=$(ls -A | wc -l | tr -d ' ') marker=$(cat "$P/build-out/marker" 2>/dev/null || echo none) git=$([ -d "$P/.git" ] && echo yes || echo no) origin=$(git -C "$P" config --local --get remote.origin.url 2>/dev/null || echo none) link=$(readlink "$PWD" || echo no)"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          path: ${{ matrix.path }}
+          clean: false
+      - name: after
+        run: |
+          say() { echo "::notice::QA356 $K $*"; }
+          say "after marker=$(cat "$P/build-out/marker" 2>/dev/null || echo none) origin=$(git -C "$P" config --local --get remote.origin.url)"
+          mkdir -p "$P/build-out"; echo "run$GITHUB_RUN_NUMBER" > "$P/build-out/marker"
