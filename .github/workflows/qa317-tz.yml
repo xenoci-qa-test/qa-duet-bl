@@ -1,0 +1,29 @@
+name: qa317-tz
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          mkdir -p /tmp/z317/Sources/Z317 /tmp/z317/Tests/Z317Tests && cd /tmp/z317
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Z317", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "Z317", targets: ["Z317"])], targets: [.target(name: "Z317"), .testTarget(name: "Z317Tests", dependencies: ["Z317"])])\n' > Package.swift
+          echo 'public let x = 1' > Sources/Z317/Z.swift
+          cat > Tests/Z317Tests/T.swift <<'SW'
+          import XCTest
+          final class T: XCTestCase {
+            func testTZ() {
+              let c = Calendar.current.dateComponents([.day, .hour], from: Date(timeIntervalSince1970: 1_800_000_000))
+              print("ZZ tz=\(TimeZone.current.identifier) locale=\(Locale.current.identifier) langs=\(Locale.preferredLanguages.prefix(2)) day=\(c.day!) hour=\(c.hour!) TZenv=\(ProcessInfo.processInfo.environment["TZ"] ?? "none") END")
+            }
+          }
+          SW
+          echo "::notice::QA317 shell TZ=${TZ:-none} date=$(date +%Z) system=$(readlink /etc/localtime | sed 's#.*/zoneinfo/##') launchd_TZ=$(launchctl getenv TZ)."
+          g() { grep -oE 'ZZ .* END' "$1" | head -1; }
+          swift test > a.log 2>&1; echo "::notice::QA317 swift_test rc=$? [$(g a.log)]"
+          xcodebuild test -scheme Z317 -destination platform=macOS -derivedDataPath dd > b.log 2>&1; echo "::notice::QA317 mac_xcodebuild rc=$? [$(g b.log)]"
+          xcodebuild test -scheme Z317 -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath dd > c.log 2>&1; echo "::notice::QA317 ios_sim rc=$? [$(g c.log)]"
+          xcrun simctl shutdown all
