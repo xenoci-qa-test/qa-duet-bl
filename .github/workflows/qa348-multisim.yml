@@ -1,0 +1,67 @@
+name: qa348-multisim
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  shots:
+    name: sims ${{ matrix.m }}
+    strategy:
+      fail-fast: false
+      matrix:
+        m: [one, two, three, serial]
+    env:
+      M: ${{ matrix.m }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 9
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/s345/App /tmp/s345/UI && cd /tmp/s345
+          printf 'import SwiftUI\n@main struct A: App { var body: some Scene { WindowGroup { VStack { Text(Date(timeIntervalSince1970: 0), format: .dateTime.weekday(.wide)).accessibilityIdentifier("day"); Image(systemName: "globe").font(.system(size: 120)) } } } }\n' > App/A.swift
+          cat > UI/U.swift <<'SW'
+          import XCTest
+          final class U: XCTestCase {
+            @MainActor private func shot(_ lang: String, _ region: String) {
+              let a = XCUIApplication(); a.launchArguments = ["-AppleLanguages", "(\(lang))", "-AppleLocale", region]; a.launch()
+              XCTAssertTrue(a.staticTexts["day"].waitForExistence(timeout: 40))
+              let t = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); t.name = "home-\(lang)"; t.lifetime = .keepAlways; add(t)
+              print("SHOT \(lang) \(a.staticTexts["day"].label)")
+            }
+            @MainActor func testEN() { shot("en", "en_US") }
+            @MainActor func testKO() { shot("ko", "ko_KR") }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: S345
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            S345: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.s345, INFOPLIST_KEY_UILaunchScreen_Generation: YES } } }
+            S345UI: { type: bundle.ui-testing, platform: iOS, sources: [UI], dependencies: [{ target: S345 }] }
+          schemes:
+            S345: { build: { targets: { S345: all } }, test: { targets: [S345UI] } }
+          Y
+          xcodegen generate -q
+          xcrun simctl list devices available -j | python3 -c 'import json,sys
+          d=json.load(sys.stdin)["devices"]; best={}
+          for rt,l in sorted(d.items(), key=lambda x: [int(n) for n in x[0].split("iOS-")[-1].split("-") if n.isdigit()]):
+            v=rt.split("iOS-")[-1].replace("-","."); n=[x["name"] for x in l]
+            print("::notice::QA348 runtime", v, len(n), [x for x in n if x in ("iPhone 18 Pro Max","iPhone 17") or x.startswith("iPad Pro 13")])
+            for x in l:
+              for k,p in (("P1","iPhone 18 Pro Max"),("P2","iPhone 17"),("P3","iPad Pro 13")):
+                if x["name"]==p or (k=="P3" and x["name"].startswith(p)): best[k]=(x["udid"],x["name"],v)
+          open("/tmp/s345/ids","w").write("".join("%s=%s; %sN=\"%s\"; %sV=%s\n" % (k,b[0],k,b[1],k,b[2]) for k,b in best.items()))'
+          . ./ids; echo "::notice::QA348 picked=[$P1N $P1V | $P2N $P2V | $P3N $P3V]"
+          a=$(date +%s); xcodebuild build-for-testing -quiet -scheme S345 -destination 'generic/platform=iOS Simulator' -derivedDataPath dd > b.log 2>&1; echo "::notice::QA348 build rc=$? secs=$(( $(date +%s) - a )) $(grep -m1 'error:' b.log | cut -c1-250)"
+          D1="platform=iOS Simulator,id=$P1"; D2="platform=iOS Simulator,id=$P2"; D3="platform=iOS Simulator,id=$P3"
+          go() { n=$1; lim=$2; shift 2; rm -rf r.xcresult out; a=$(date +%s); perl -e 'alarm shift; exec @ARGV' "$lim" xcodebuild test-without-building -scheme S345 -derivedDataPath dd "$@" -resultBundlePath r.xcresult > "$n.log" 2>&1 < /dev/null; r=$?; s=$(( $(date +%s) - a ))
+            echo "::notice::QA348 $n rc=$r secs=$s passed=$(grep -cE 'Test Case .* passed' "$n.log") shots=[$(grep -oE 'SHOT .*' "$n.log" | tr '\n' ',' | cut -c1-200)] last=[$(grep -vE '^\s*$' "$n.log" | tail -2 | tr '\n' ' ' | cut -c1-300)] err=[$(grep -m1 'error:' "$n.log" | cut -c1-250)]"
+            [ $r -eq 0 ] && xcrun xcresulttool export attachments --path r.xcresult --output-path out > /dev/null 2>&1 && echo "::notice::QA348 $n png=[$(for p in out/*.png; do sips -g pixelWidth -g pixelHeight "$p" | awk '/pixel/{print $2}' | paste -sd x -; done | sort | uniq -c | xargs)] load=$(sysctl -n vm.loadavg) swap=$(sysctl -n vm.swapusage | cut -c1-60)"; }
+          echo "::notice::QA348 mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) chip=$(sysctl -n machdep.cpu.brand_string)"
+          case $M in
+            one) go phone 150 -destination "$D2"; go ipad 180 -destination "$D3";;
+            two) go two 240 -destination "$D2" -destination "$D3";;
+            three) go three 300 -destination "$D1" -destination "$D2" -destination "$D3";;
+            serial) go serial 330 -destination "$D1" -destination "$D2" -destination "$D3" -disable-concurrent-destination-testing;;
+          esac
