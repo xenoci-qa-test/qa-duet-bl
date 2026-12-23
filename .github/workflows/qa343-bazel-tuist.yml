@@ -1,0 +1,61 @@
+name: qa343-bazel-tuist
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  bazel:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 12
+    steps:
+      - run: |
+          W=/tmp/b343; mkdir -p "$W" && cd "$W"
+          s() { n=$1; lim=$2; want=$3; shift 3; a=$(date +%s); perl -e 'alarm shift; exec @ARGV' "$lim" "$@" > "/tmp/$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA343 $n rc=$r secs=$(( $(date +%s) - a )) found=[$(grep -E "$want" "/tmp/$n.log" | tail -2 | tr '\n' ' ' | cut -c1-260)] err=[$(grep -m2 -iE 'error|failed' "/tmp/$n.log" | tr '\n' ' ' | cut -c1-420)]"; }
+          B=$(command -v bazel || command -v bazelisk); echo "::notice::QA343 preinstalled=[${B:-none}]"
+          [ -z "$B" ] && s brew_bazelisk 120 'bazelisk' env HOMEBREW_NO_AUTO_UPDATE=1 brew install bazelisk
+          v() { curl -fsSm 20 "https://bcr.bazel.build/modules/$1/metadata.json" | python3 -c 'import json,sys
+          d=json.load(sys.stdin); print([x for x in d["versions"] if x not in d.get("yanked_versions",{}) and "-" not in x][-1])'; }
+          VS=$(v apple_support); VA=$(v rules_apple); VW=$(v rules_swift); echo "::notice::QA343 apple_support=$VS rules_apple=$VA rules_swift=$VW"
+          printf 'module(name = "b343")\nbazel_dep(name = "apple_support", version = "%s")\nbazel_dep(name = "rules_apple", version = "%s")\nbazel_dep(name = "rules_swift", version = "%s")\n' "$VS" "$VA" "$VW" > MODULE.bazel
+          cat > BUILD.bazel <<'BZ'
+          load("@rules_apple//apple:ios.bzl", "ios_application")
+          load("@rules_apple//apple:macos.bzl", "macos_unit_test")
+          load("@rules_swift//swift:swift.bzl", "swift_library")
+          swift_library(name = "Core", module_name = "Core", srcs = ["Core.swift"])
+          swift_library(name = "AppLib", module_name = "AppLib", srcs = ["App.swift"], deps = [":Core"])
+          ios_application(name = "App", bundle_id = "dev.example.b343", families = ["iphone"], infoplists = ["Info.plist"], minimum_os_version = "17.0", deps = [":AppLib"])
+          swift_library(name = "TestsLib", module_name = "TestsLib", testonly = True, srcs = ["Tests.swift"], deps = [":Core"])
+          macos_unit_test(name = "Tests", minimum_os_version = "14.0", deps = [":TestsLib"])
+          BZ
+          printf 'public func twice(_ n: Int) -> Int { n * 2 }\n' > Core.swift
+          printf 'import SwiftUI\nimport Core\n@main struct A: App { var body: some Scene { WindowGroup { Text("\\(twice(4))") } } }\n' > App.swift
+          printf 'import XCTest\nimport Core\nfinal class T: XCTestCase { func testTwice() { XCTAssertEqual(twice(4), 8) } }\n' > Tests.swift
+          printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.example.b343</string><key>CFBundleName</key><string>B343</string><key>CFBundleShortVersionString</key><string>1.0</string><key>CFBundleVersion</key><string>1</string><key>UILaunchScreen</key><dict/></dict></plist>' > Info.plist
+          C="--disk_cache=/tmp/bcache --curses=no --noshow_progress"
+          s version 120 'release|Build label' "${B:-bazelisk}" version
+          s build_first 420 'Build completed|total action' "${B:-bazelisk}" build $C //:App
+          s test 240 'PASSED|FAILED|Build completed' "${B:-bazelisk}" test $C --test_output=errors //:Tests
+          s clean 60 '.' "${B:-bazelisk}" clean
+          s build_cached 240 'disk cache hit|total action' "${B:-bazelisk}" build $C //:App
+          echo "::notice::QA343 ipa=[$(ls -L bazel-bin/*.ipa 2>/dev/null | tr '\n' ' ')] sandbox_warn=$(cat /tmp/build_first.log | grep -ci sandbox)"
+          "${B:-bazelisk}" shutdown > /dev/null 2>&1
+  tuist:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          W=/tmp/t343; mkdir -p "$W/Sources" "$W/Tests" && cd "$W"
+          s() { n=$1; lim=$2; want=$3; shift 3; a=$(date +%s); perl -e 'alarm shift; exec @ARGV' "$lim" "$@" > "/tmp/$n.log" 2>&1 < /dev/null; r=$?; echo "::notice::QA343 $n rc=$r secs=$(( $(date +%s) - a )) found=[$(grep -E "$want" "/tmp/$n.log" | tail -2 | tr '\n' ' ' | cut -c1-260)] err=[$(grep -m2 -iE 'error|failed' "/tmp/$n.log" | tr '\n' ' ' | cut -c1-420)]"; }
+          command -v tuist > /dev/null || s brew_tuist 150 'tuist' env HOMEBREW_NO_AUTO_UPDATE=1 brew install tuist/tuist/tuist
+          s tuist_version 30 '.' tuist version
+          printf 'import ProjectDescription\nlet tuist = Tuist(project: .tuist())\n' > Tuist.swift
+          cat > Project.swift <<'SW'
+          import ProjectDescription
+          let project = Project(name: "T343", targets: [
+            .target(name: "T343", destinations: .iOS, product: .app, bundleId: "dev.example.t343", deploymentTargets: .iOS("17.0"), infoPlist: .extendingDefault(with: ["UILaunchScreen": [:]]), sources: ["Sources/**"]),
+            .target(name: "T343Tests", destinations: .iOS, product: .unitTests, bundleId: "dev.example.t343.tests", deploymentTargets: .iOS("17.0"), sources: ["Tests/**"], dependencies: [.target(name: "T343")])])
+          SW
+          printf 'import SwiftUI\nfunc twice(_ n: Int) -> Int { n * 2 }\n@main struct A: App { var body: some Scene { WindowGroup { Text("\\(twice(4))") } } }\n' > Sources/App.swift
+          printf 'import XCTest\n@testable import T343\nfinal class T: XCTestCase { func testTwice() { XCTAssertEqual(twice(4), 8) } }\n' > Tests/T.swift
+          s generate 120 'generated|Total time' tuist generate --no-open
+          s xcb_test 240 'TEST SUCCEEDED|TEST FAILED' xcodebuild test -workspace T343.xcworkspace -scheme T343 -destination 'platform=iOS Simulator,name=iPhone 17' CODE_SIGNING_ALLOWED=NO
