@@ -1,0 +1,22 @@
+name: qa316-parity
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  p:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - run: |
+          have=""; miss=""
+          for c in dotnet gcc-13 gcc-14 gcc-15 gfortran-14 kotlin node perl python3 ruby bundle carthage pod brew npm pip3 pipx vcpkg yarn ant mvn gradle 7z aria2c azcopy bazel bazelisk git-lfs gh gtar wget gpg jq openssl packer pkg-config unxip yq zstd ninja aws sam az bicep cmake fastlane swiftformat xcbeautify xcodes chromedriver msedgedriver geckodriver java go cargo rustup rustc clippy-driver rustfmt pwsh swiftlint xcpretty xcodegen; do
+            command -v "$c" > /dev/null 2>&1 && have="$have $c" || miss="$miss $c"
+          done
+          echo "::notice::QA316 missing=[$miss ]"
+          echo "::notice::QA316 have=[$have ]"
+          e=""; for v in ImageOS ImageVersion RUNNER_TOOL_CACHE AGENT_TOOLSDIRECTORY JAVA_HOME JAVA_HOME_11_arm64 JAVA_HOME_17_arm64 JAVA_HOME_21_arm64 JAVA_HOME_25_arm64 ANDROID_HOME ANDROID_SDK_ROOT CHROMEWEBDRIVER EDGEWEBDRIVER GECKOWEBDRIVER VCPKG_INSTALLATION_ROOT GOROOT_1_26_ARM64 HOMEBREW_NO_AUTO_UPDATE HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS LANG LC_ALL RUNNER_OS RUNNER_ARCH RUNNER_ENVIRONMENT; do x="${!v}"; case $v in LANG|LC_ALL|RUNNER_*|Image*) e="$e $v=${x:-none}";; *) e="$e $v=$([ -n "$x" ] && echo set || echo none)";; esac; done
+          echo "::notice::QA316 env=[$e ]"
+          t=""; for d in Python Ruby node go Java_Temurin-Hotspot_jdk CodeQL; do t="$t $d=($(ls "$RUNNER_TOOL_CACHE/$d" 2>/dev/null | grep -v complete | tr '\n' ','))"; done
+          echo "::notice::QA316 toolcache=[$t ]"
+          b=""; for a in Safari "Google Chrome" "Microsoft Edge" Firefox; do [ -d "/Applications/$a.app" ] && b="$b $a;"; done; echo "::notice::QA316 browsers=[$b ] locale=$(locale 2>/dev/null | head -1) tz=$(date +%Z) node=$(node -v) ruby=$(ruby -e 'print RUBY_VERSION') python=$(python3 -V | cut -d' ' -f2)"
