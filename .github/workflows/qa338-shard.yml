@@ -1,0 +1,70 @@
+name: qa338-shard
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: Build tests once
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p "$RUNNER_TEMP/h338/App" "$RUNNER_TEMP/h338/Tests" "$RUNNER_TEMP/h338/UI" && cd "$RUNNER_TEMP/h338"
+          cat > App/App.swift <<'SW'
+          import SwiftUI
+          struct Tap: View {
+            @State private var n = 0
+            var body: some View { Button("n=\(n)") { n += 1 }.accessibilityIdentifier("tap") }
+          }
+          @main struct H338: App { var body: some Scene { WindowGroup { Tap() } } }
+          public func twice(_ x: Int) -> Int { x * 2 }
+          SW
+          for i in 1 2 3; do printf 'import XCTest\n@testable import H338\nfinal class Unit%s: XCTestCase {\n  func testTwice() { XCTAssertEqual(twice(%s), %s) }\n  func testResource() throws { let u = try XCTUnwrap(Bundle(for: Unit%s.self).url(forResource: "data", withExtension: "txt")); XCTAssertEqual(try String(contentsOf: u, encoding: .utf8), "data338") }\n}\n' $i $i $((i*2)) $i > Tests/Unit$i.swift; done
+          printf 'data338' > Tests/data.txt
+          printf 'import XCTest\nfinal class Flow: XCTestCase {\n  @MainActor func testTap() { let a = XCUIApplication(); a.launch(); let b = a.buttons["tap"]; XCTAssertTrue(b.waitForExistence(timeout: 30)); b.tap(); XCTAssertEqual(b.label, "n=1") }\n}\n' > UI/Flow.swift
+          cat > project.yml <<'Y'
+          name: H338
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0" } }
+          targets:
+            H338: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.h338 } } }
+            H338Tests: { type: bundle.unit-test, platform: iOS, sources: [Tests], dependencies: [{ target: H338 }] }
+            H338UITests: { type: bundle.ui-testing, platform: iOS, sources: [UI], dependencies: [{ target: H338 }] }
+          schemes:
+            H338:
+              build: { targets: { H338: all } }
+              test: { targets: [H338Tests, H338UITests] }
+          Y
+          xcodegen generate -q
+          a=$(date +%s)
+          xcodebuild build-for-testing -quiet -scheme H338 -destination 'generic/platform=iOS Simulator' -testProductsPath "$RUNNER_TEMP/H338.xctestproducts"
+          cd "$RUNNER_TEMP" && tar czf H338.tgz H338.xctestproducts
+          echo "::notice::QA338 build secs=$(( $(date +%s) - a )) tgz_kb=$(du -k H338.tgz | cut -f1) on=$(hostname | shasum | cut -c1-6)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tests338
+          path: ${{ runner.temp }}/H338.tgz
+          retention-days: 1
+  test:
+    needs: build
+    name: shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { shard: a, only: "-only-testing:H338Tests/Unit1 -only-testing:H338Tests/Unit2", want: 4 }
+          - { shard: b, only: "-only-testing:H338Tests/Unit3", want: 2 }
+          - { shard: c, only: "-only-testing:H338UITests", want: 1 }
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests338
+          path: ${{ runner.temp }}
+      - name: Test shard
+        run: |
+          cd "$RUNNER_TEMP" && tar xzf H338.tgz; a=$(date +%s)
+          xcodebuild test-without-building -testProductsPath H338.xctestproducts -destination 'platform=iOS Simulator,name=iPhone 17' ${{ matrix.only }} -resultBundlePath s.xcresult > t.log 2>&1 || { tail -40 t.log; exit 1; }
+          n=$(xcrun xcresulttool get test-results summary --path s.xcresult | python3 -c 'import json,sys; print(json.load(sys.stdin)["passedTests"])')
+          echo "::notice::QA338 shard=${{ matrix.shard }} passed=$n want=${{ matrix.want }} secs=$(( $(date +%s) - a )) on=$(hostname | shasum | cut -c1-6)"
+          [ "$n" = "${{ matrix.want }}" ]
