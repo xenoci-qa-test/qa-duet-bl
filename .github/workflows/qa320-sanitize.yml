@@ -1,0 +1,38 @@
+name: qa320-sanitize
+on: workflow_dispatch
+jobs:
+  s:
+    name: san ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tsan, asan, retry]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - run: |
+          rm -f /tmp/flaky320; mkdir -p "$RUNNER_TEMP/s320/Sources/S320" "$RUNNER_TEMP/s320/Tests/S320Tests" && cd "$RUNNER_TEMP/s320"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "S320", platforms: [.macOS(.v14)], products: [.library(name: "S320", targets: ["S320"])], targets: [.target(name: "S320"), .testTarget(name: "S320Tests", dependencies: ["S320"])])\n' > Package.swift
+          cat > Sources/S320/S.swift <<'SW'
+          import Foundation
+          public final class Counter: @unchecked Sendable { public var n = 0; public init() {}
+            public func bump() { n += 1 } }
+          public func race() -> Int { let c = Counter(); DispatchQueue.concurrentPerform(iterations: 1000) { _ in c.bump() }; return c.n }
+          public func overflow() -> UInt8 {
+            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: 8); p.initialize(repeating: 1, count: 8); defer { p.deallocate() }
+            let i = Int(ProcessInfo.processInfo.environment["IDX320"] ?? "8")!; return p[i] }
+          SW
+          case $MODE in
+            tsan) b='func testRace() { XCTAssertGreaterThan(race(), 0) }';;
+            asan) b='func testOverflow() { XCTAssertGreaterThanOrEqual(overflow(), 0) }';;
+            retry) b='func testFlaky() { let f = "/tmp/flaky320"; let again = FileManager.default.fileExists(atPath: f); FileManager.default.createFile(atPath: f, contents: nil); XCTAssertTrue(again, "first try fails on purpose") }';;
+          esac
+          printf 'import XCTest\nimport Foundation\n@testable import S320\nfinal class T: XCTestCase {\n  %s\n}\n' "$b" > Tests/S320Tests/T.swift
+      - if: matrix.mode == 'tsan'
+        run: cd "$RUNNER_TEMP/s320" && swift test --sanitize=thread
+      - if: matrix.mode == 'asan'
+        run: cd "$RUNNER_TEMP/s320" && swift test --sanitize=address
+      - if: matrix.mode == 'retry'
+        run: cd "$RUNNER_TEMP/s320" && xcodebuild test -scheme S320 -destination platform=macOS -retry-tests-on-failure -test-iterations 3
