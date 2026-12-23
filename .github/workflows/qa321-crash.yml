@@ -1,0 +1,37 @@
+name: qa321-crash
+on: workflow_dispatch
+jobs:
+  c:
+    name: crash ${{ matrix.mode }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [nil, index, xcnil, hang]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 2
+    env:
+      MODE: ${{ matrix.mode }}
+    steps:
+      - run: |
+          mkdir -p "$RUNNER_TEMP/c321/Sources/C321" "$RUNNER_TEMP/c321/Tests/C321Tests" && cd "$RUNNER_TEMP/c321"
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "C321", platforms: [.macOS(.v14)], products: [.library(name: "C321", targets: ["C321"])], targets: [.target(name: "C321"), .testTarget(name: "C321Tests", dependencies: ["C321"])])\n' > Package.swift
+          cat > Sources/C321/C.swift <<'SW'
+          import Foundation
+          public func parse(_ s: String) -> Int {
+            return Int(s)!
+          }
+          public func pick(_ a: [Int], _ i: Int) -> Int {
+            return a[i]
+          }
+          public func waitForever() { DispatchSemaphore(value: 0).wait() }
+          SW
+          case $MODE in
+            nil|xcnil) b='func testParse() { XCTAssertEqual(parse("abc"), 0) }';;
+            index) b='func testPick() { XCTAssertEqual(pick([1, 2], 5), 0) }';;
+            hang) b='func testHang() { waitForever() }';;
+          esac
+          printf 'import XCTest\n@testable import C321\nfinal class T: XCTestCase {\n  %s\n}\n' "$b" > Tests/C321Tests/T.swift
+      - if: matrix.mode != 'xcnil'
+        run: cd "$RUNNER_TEMP/c321" && swift test
+      - if: matrix.mode == 'xcnil'
+        run: cd "$RUNNER_TEMP/c321" && xcodebuild test -scheme C321 -destination platform=macOS
