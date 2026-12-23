@@ -1,0 +1,55 @@
+name: qa347-chain
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  first:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps: &build
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: |
+          kept=$([ -d big/.build ] && echo yes || echo no); a=$(date +%s)
+          [ -d big/.git ] || git clone -q --depth 1 https://github.com/apple/swift-collections big; c=$(( $(date +%s) - a ))
+          cd big; a=$(date +%s); perl -e 'alarm 300; exec @ARGV' swift build > /tmp/b.log 2>&1; r=$?
+          echo "::notice::QA347 $GITHUB_JOB kept=$kept clone_secs=$c build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -cE '^\[[0-9]+/[0-9]+\] Compiling' /tmp/b.log) last=[$(tail -1 /tmp/b.log | cut -c1-150)] size_mb=$(du -sm .build | cut -f1) chip=$(sysctl -n machdep.cpu.brand_string)"
+          exit $r
+  second:
+    needs: first
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps: *build
+  pair:
+    needs: second
+    name: pair ${{ matrix.n }}
+    strategy:
+      matrix:
+        n: [1, 2]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps: *build
+  fail:
+    name: fail ${{ matrix.k }}
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [device, scheme, secret]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    env:
+      K: ${{ matrix.k }}
+      API_KEY: ${{ secrets.QA347_NOT_SET }}
+    steps:
+      - shell: bash
+        run: |
+          mkdir -p /tmp/f347/Sources/F347 && cd /tmp/f347
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "F347", platforms: [.iOS(.v17)], products: [.library(name: "F347", targets: ["F347"])], targets: [.target(name: "F347")])\n' > Package.swift
+          echo 'public let x = 1' > Sources/F347/x.swift
+          case $K in
+            device) xcodebuild build -scheme F347 -destination 'platform=iOS Simulator,name=iPhone 99' -destination-timeout 5;;
+            scheme) xcodebuild build -scheme Nope -destination 'generic/platform=iOS Simulator';;
+            secret) : "${API_KEY:?API_KEY secret is missing}";;
+          esac
