@@ -1,0 +1,61 @@
+name: qa346-shots2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  shots:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.log 2>&1 || tail -5 /tmp/brew.log
+          mkdir -p /tmp/s345/App /tmp/s345/UI && cd /tmp/s345
+          printf 'import SwiftUI\n@main struct A: App { var body: some Scene { WindowGroup { VStack { Text(Date(timeIntervalSince1970: 0), format: .dateTime.weekday(.wide)).accessibilityIdentifier("day"); Image(systemName: "globe").font(.system(size: 120)) } } } }\n' > App/A.swift
+          cat > UI/U.swift <<'SW'
+          import XCTest
+          final class U: XCTestCase {
+            @MainActor private func shot(_ lang: String, _ region: String) {
+              let a = XCUIApplication(); a.launchArguments = ["-AppleLanguages", "(\(lang))", "-AppleLocale", region]; a.launch()
+              XCTAssertTrue(a.staticTexts["day"].waitForExistence(timeout: 40))
+              let t = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); t.name = "home-\(lang)"; t.lifetime = .keepAlways; add(t)
+              print("SHOT \(lang) \(a.staticTexts["day"].label)")
+            }
+            @MainActor func testEN() { shot("en", "en_US") }
+            @MainActor func testKO() { shot("ko", "ko_KR") }
+          }
+          SW
+          cat > project.yml <<'Y'
+          name: S345
+          options: { deploymentTarget: { iOS: "17.0" } }
+          settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGNING_ALLOWED: NO } }
+          targets:
+            S345: { type: application, platform: iOS, sources: [App], settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: dev.example.s345, INFOPLIST_KEY_UILaunchScreen_Generation: YES } } }
+            S345UI: { type: bundle.ui-testing, platform: iOS, sources: [UI], dependencies: [{ target: S345 }] }
+          schemes:
+            S345: { build: { targets: { S345: all } }, test: { targets: [S345UI] } }
+          Y
+          xcodegen generate -q
+          xcrun simctl list devices available -j | python3 -c 'import json,sys
+          d=json.load(sys.stdin)["devices"]; best={}
+          for rt,l in sorted(d.items(), key=lambda x: [int(n) for n in x[0].split("iOS-")[-1].split("-") if n.isdigit()]):
+            v=rt.split("iOS-")[-1].replace("-","."); n=[x["name"] for x in l]
+            print("::notice::QA346 runtime", v, len(n), [x for x in n if x in ("iPhone 17 Pro Max","iPhone 17") or x.startswith("iPad Pro 13")])
+            for x in l:
+              for k,p in (("P1","iPhone 17 Pro Max"),("P2","iPhone 17"),("P3","iPad Pro 13")):
+                if x["name"]==p or (k=="P3" and x["name"].startswith(p)): best[k]=(x["udid"],x["name"],v)
+          open("/tmp/s345/ids","w").write("".join("%s=%s; %sN=\"%s\"; %sV=%s\n" % (k,b[0],k,b[1],k,b[2]) for k,b in best.items()))'
+          . ./ids; echo "::notice::QA346 picked=[$P1N $P1V | $P2N $P2V | $P3N $P3V]"
+          a=$(date +%s); xcodebuild build-for-testing -quiet -scheme S345 -destination 'generic/platform=iOS Simulator' -derivedDataPath dd > b.log 2>&1; echo "::notice::QA346 build rc=$? secs=$(( $(date +%s) - a )) $(grep -m1 'error:' b.log | cut -c1-250)"
+          for d in "name=$P1N" "name=$P2N" "name=$P3N" "name=$P3N,OS=$P3V" "id=$P3"; do
+            a=$(date +%s); xcodebuild test-without-building -scheme S345 -derivedDataPath dd -destination "platform=iOS Simulator,$d" -destination-timeout 5 -only-testing:S345UI/None > p.log 2>&1 < /dev/null
+            echo "::notice::QA346 probe [$d] rc=$? secs=$(( $(date +%s) - a )) [$(grep -A3 'Unable to find' p.log | tr '\n' ' ' | cut -c1-330)]"
+          done
+          a=$(date +%s); perl -e 'alarm 360; exec @ARGV' xcodebuild test-without-building -scheme S345 -derivedDataPath dd -destination "platform=iOS Simulator,id=$P1" -destination "platform=iOS Simulator,id=$P2" -destination "platform=iOS Simulator,id=$P3" -resultBundlePath r.xcresult > t.log 2>&1 < /dev/null
+          echo "::notice::QA346 test rc=$? secs=$(( $(date +%s) - a )) [$(xcrun xcresulttool get test-results summary --path r.xcresult 2>/dev/null | grep -E '"(passedTests|failedTests|result)"' | tr -d '\n ' | cut -c1-200)] err=[$(grep -m1 -A3 'error:' t.log | tr '\n' ' ' | cut -c1-500)]"
+          xcrun xcresulttool export attachments --path r.xcresult --output-path out > x.log 2>&1; echo "::notice::QA346 export rc=$? png=$(ls out/*.png 2>/dev/null | wc -l | tr -d ' ') $(tail -1 x.log | cut -c1-150)"
+          for p in out/*.png; do echo "$(sips -g pixelWidth -g pixelHeight "$p" 2>/dev/null | awk '/pixel/{print $2}' | paste -sd x -) $(( $(stat -f %z "$p") / 1024 ))KB"; done | sort | while read -r l; do echo "::notice::QA346 png $l"; done
+          python3 -c 'import json
+          for t in json.load(open("out/manifest.json")):
+            for x in t["attachments"]: print("::notice::QA346 meta", x.get("suggestedHumanReadableName"), x.get("deviceName"))'
+          echo "::notice::QA346 load=$(sysctl -n vm.loadavg) mem=$(memory_pressure -Q 2>/dev/null | tail -1)"
