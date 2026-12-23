@@ -1,0 +1,30 @@
+name: qa323-library
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  l:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          W="$RUNNER_TEMP/l323"; rm -rf "$W"; mkdir -p "$W/Sources/L323/L323.docc" && cd "$W"
+          t() { n=$1; shift; a=$(date +%s); "$@" > "$n.log" 2>&1; r=$?; echo "::notice::QA323 $n rc=$r secs=$(( $(date +%s) - a )) $([ $r -ne 0 ] && grep -m2 -E 'error|rror:' "$n.log" | tr '\n' ' ' | cut -c1-300)"; }
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "L323", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "L323", type: .dynamic, targets: ["L323"])], targets: [.target(name: "L323")])\n' > Package.swift
+          printf '/// A greeter.\npublic struct Greeter {\n  /// Makes a greeter.\n  public init() {}\n  /// Says hello to a name.\n  public func hello(_ name: String) -> String { "hello \\(name)" }\n  public func old() -> Int { 1 }\n}\n' > Sources/L323/L.swift
+          printf '# ``L323``\n\nA small library.\n\n## Topics\n\n- ``Greeter``\n' > Sources/L323/L323.docc/L323.md
+          for p in 'iOS' 'iOS Simulator' 'macOS'; do k=$(echo "$p" | tr -d ' ')
+            t "archive_$k" xcodebuild archive -scheme L323 -destination "generic/platform=$p" -archivePath "$W/$k.xcarchive" -derivedDataPath dd SKIP_INSTALL=NO BUILD_LIBRARY_FOR_DISTRIBUTION=YES CODE_SIGNING_ALLOWED=NO
+            F=$(find "$W/$k.xcarchive" -name 'L323.framework' -type d | head -1); [ -n "$F" ] && A="$A -framework $F"
+          done
+          t xcframework xcodebuild -create-xcframework $A -output L323.xcframework
+          echo "::notice::QA323 slices=[$(ls L323.xcframework 2>/dev/null | grep -v plist | tr '\n' ' ')]"
+          t docbuild xcodebuild docbuild -scheme L323 -destination generic/platform=macOS -derivedDataPath dd
+          D=$(find dd -name 'L323.doccarchive' -type d | head -1); echo "::notice::QA323 doccarchive=$([ -n "$D" ] && echo yes || echo no) greeter_page=$(find "$D" -name 'greeter.json' 2>/dev/null | wc -l | xargs)"
+          t format_lint xcrun swift-format lint --strict --recursive Sources
+          printf 'dd\n.build\n*.xcarchive\n*.xcframework\n*.log\n' > .gitignore
+          git init -q . && git add -A && git -c user.name=qa -c user.email=qa@example.com commit -qm one && git tag 1.0.0
+          sed -i '' '/old()/d' Sources/L323/L.swift
+          t api_break swift package diagnose-api-breaking-changes 1.0.0
+          echo "::notice::QA323 api_found=$(grep -c 'old()' api_break.log)"
