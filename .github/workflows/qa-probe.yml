@@ -1,32 +1,59 @@
 name: qa-probe
 on: workflow_dispatch
 permissions:
-  actions: write
+  contents: read
+  id-token: write
+  attestations: write
 defaults:
   run:
     shell: bash {0}
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 7
-    env:
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 1
     steps:
-      - name: cancel qa-sticky while it waits, then rerun it
+      - name: run past the one minute limit
         run: |
-          R="repos/$GITHUB_REPOSITORY"; t0=$(date +%s)
-          say() { echo "::notice::KICK t=$(( $(date +%s) - t0 )) $*"; }
-          job() { gh api "$R/actions/runs/$1/attempts/$2/jobs" --jq '.jobs[0] | [.status, (.conclusion // "-"), .created_at, .started_at, (.runner_name // "-")] | join(" ")' 2>&1 | tail -1 | cut -c1-200; }
-          for hold in 2 15; do
-            last=$(gh api "$R/actions/workflows/qa-sticky.yml/runs?per_page=1" --jq '.workflow_runs[0].id')
-            say "dispatch [$(gh api -X POST "$R/actions/workflows/qa-sticky.yml/dispatches" -f ref=main 2>&1 | tail -1 | cut -c1-150)]"
-            id=$last; for i in $(seq 1 15); do id=$(gh api "$R/actions/workflows/qa-sticky.yml/runs?per_page=1" --jq '.workflow_runs[0].id'); [ "$id" != "$last" ] && break; sleep 1; done
-            sleep $hold; say "hold=$hold run=$id job=[$(job $id 1)]"
-            say "cancel [$(gh api -X POST "$R/actions/runs/$id/cancel" 2>&1 | tail -1 | cut -c1-150)]"
-            for i in $(seq 1 20); do s=$(gh api "$R/actions/runs/$id" --jq '.status + " " + (.conclusion // "-")'); [ "${s%% *}" = completed ] && break; sleep 2; done
-            say "after cancel run=[$s] job=[$(job $id 1)]"
-            [ "${s%% *}" = completed ] || continue
-            say "rerun [$(gh api -X POST "$R/actions/runs/$id/rerun" 2>&1 | tail -1 | cut -c1-150)]"
-            for i in $(seq 1 30); do j=$(job $id 2); case "$j" in completed*) break;; esac; sleep 3; done
-            say "try2 job=[$j]"
-          done
+          trap 'echo "::notice::LIMIT got a stop signal at $(date -u +%T)"' INT TERM
+          echo "::notice::LIMIT start $(date -u +%T)"
+          for i in $(seq 1 40); do echo "tick $i $(date -u +%T)"; sleep 5; done
+      - name: clean up
+        if: always()
+        run: echo "::notice::LIMIT cleanup ran at $(date -u +%T) job=${{ job.status }}"
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    outputs:
+      digest: ${{ steps.make.outputs.digest }}
+    steps:
+      - id: make
+        name: build a small command line tool
+        run: |
+          rm -rf out; mkdir out; echo 'print("hello from qa")' > main.swift
+          swiftc -O main.swift -o out/qa-hello; r=$?
+          d=$(shasum -a 256 out/qa-hello | cut -d' ' -f1); echo "digest=$d" >> "$GITHUB_OUTPUT"
+          echo "::notice::ATTEST build rc=$r says=[$(./out/qa-hello)] sha=$d"
+      - id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/qa-hello
+      - name: check the attestation and print awkward log lines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::notice::ATTEST outcome=${{ steps.attest.outcome }} url=${{ steps.attest.outputs.attestation-url }}"
+          v=$(gh attestation verify out/qa-hello --repo "$GITHUB_REPOSITORY" 2>&1); r=$?
+          echo "::notice::ATTEST verify rc=$r last=[$(echo "$v" | grep -v '^ *$' | tail -1 | cut -c1-200)]"
+          python3 -c 'print("L" * 200000 + "END")'
+          printf '\033[31mred\033[0m \033[1;34mblue\033[0m\n'; printf 'progress 10%%\rprogress 100%%\n'
+          echo "::notice::ATTEST long line done"
+  probe:
+    needs: [app, tool]
+    if: ${{ always() }}
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - run: |
+          echo "::notice::NEXT app=${{ needs.app.result }} tool=${{ needs.tool.result }} digest=${{ needs.tool.outputs.digest }}"
+          [ -n "${{ needs.tool.outputs.digest }}" ]
