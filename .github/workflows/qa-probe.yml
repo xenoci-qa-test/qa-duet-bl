@@ -1,0 +1,21 @@
+name: qa-probe
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  probe:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: what survived the last run
+        run: |
+          out=""
+          for d in Pods node_modules .build "$HOME/Library/Developer/Xcode/DerivedData/probe" "$HOME/Library/Caches/ms-playwright" "$HOME/.npm" "$HOME/.gradle" "$HOME/.pub-cache" "$HOME/Library/Caches/Homebrew"; do
+            out="$out ${d/#$HOME/~}=$(cat "$d/probe_marker" 2>/dev/null || echo none)"
+            mkdir -p "$d"; echo "run$GITHUB_RUN_NUMBER" > "$d/probe_marker" || out="$out(nowrite)"
+          done
+          echo "::notice::PROBE run=$GITHUB_RUN_NUMBER free=$(df -h . | tail -1 | awk '{print $4}')$out"
