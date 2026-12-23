@@ -1,0 +1,37 @@
+name: qa350-ipadboot
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  b:
+    name: boot ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 9
+    env:
+      N: ${{ matrix.n }}
+    steps:
+      - run: |
+          say() { echo "::notice::QA350 n=$N $*"; }
+          say "mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 )) chip=[$(sysctl -n machdep.cpu.brand_string)] cpus=$(sysctl -n hw.ncpu) load=$(sysctl -n vm.loadavg)"
+          one() { ver=$1; name=$2
+            id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys
+          for rt,l in json.load(sys.stdin)["devices"].items():
+            if rt.endswith("iOS-"+sys.argv[1].replace(".","-")):
+              for d in l:
+                if d["name"].startswith(sys.argv[2]): print(d["udid"]); raise SystemExit' "$ver" "$name")
+            [ -z "$id" ] && { say "[$name $ver] none"; return; }
+            a=$(date +%s); perl -e 'alarm 130; exec @ARGV' xcrun simctl bootstatus "$id" -b > /tmp/boot.log 2>&1; r=$?; s=$(( $(date +%s) - a ))
+            top -l 2 -s 2 -n 6 -o cpu -stats command,cpu,mem 2>/dev/null | tail -6 | awk '{printf "%s;", $0}' | tr -s ' ' > /tmp/top.txt
+            say "[$name $ver] boot rc=$r secs=$s load=$(sysctl -n vm.loadavg | awk '{print $2}') free=$(memory_pressure -Q | tail -1 | grep -oE '[0-9]+%') procs=$(ps ax | wc -l | tr -d ' ') last=[$(grep -vE '^\s*$' /tmp/boot.log | tail -1 | cut -c1-120)] top=[$(cut -c1-300 /tmp/top.txt)]"
+            a=$(date +%s); perl -e 'alarm 40; exec @ARGV' xcrun simctl openurl "$id" 'maps://?q=Seoul' > /tmp/o.log 2>&1; r=$?; t=$(( $(date +%s) - a ))
+            a=$(date +%s); perl -e 'alarm 30; exec @ARGV' xcrun simctl io "$id" screenshot /tmp/x.png > /tmp/s.log 2>&1; say "[$name $ver] open rc=$r secs=$t shot rc=$? secs=$(( $(date +%s) - a )) load=$(sysctl -n vm.loadavg | awk '{print $2}')"
+            perl -e 'alarm 40; exec @ARGV' xcrun simctl shutdown "$id" > /dev/null 2>&1; }
+          one 27.2 'iPad Pro 13'
+          one 26.5 'iPad Pro 13'
+          one 27.2 'iPhone 17'
