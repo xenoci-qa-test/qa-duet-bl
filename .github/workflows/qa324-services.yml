@@ -1,0 +1,25 @@
+name: qa324-services
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  d:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 7
+    steps:
+      - run: |
+          cd "$RUNNER_TEMP"; export HOMEBREW_NO_AUTO_UPDATE=1
+          t() { n=$1; shift; a=$(date +%s); perl -e 'alarm 120; exec @ARGV' "$@" > "$n.log" 2>&1; r=$?; echo "::notice::QA324 $n rc=$r secs=$(( $(date +%s) - a )) $([ $r -ne 0 ] && tail -2 "$n.log" | tr '\n' ' ' | cut -c1-300)"; }
+          t install_pg brew install postgresql@17
+          t install_redis brew install redis
+          export PATH="$(brew --prefix)/opt/postgresql@17/bin:$PATH"
+          t start_pg brew services start postgresql@17
+          t start_redis brew services start redis
+          for i in $(seq 1 20); do pg_isready -q -h localhost && break; sleep 1; done; echo "::notice::QA324 pg_ready=$(pg_isready -h localhost > /dev/null; echo $?) waited=${i}s"
+          t pg_query bash -c 'createdb qa324 && psql -h localhost qa324 -c "create table t(n int); insert into t values (41),(42);" && [ "$(psql -h localhost -tA qa324 -c "select max(n) from t")" = 42 ]'
+          t redis_query bash -c 'redis-cli set k 324 && [ "$(redis-cli get k)" = 324 ]'
+          echo "::notice::QA324 services=[$(brew services list 2>/dev/null | awk 'NR>1 {print $1":"$2}' | tr '\n' ' ')] domain=$(launchctl managername)"
+          t restart_pg brew services restart postgresql@17
+          t stop_all brew services stop --all
+          echo "::notice::QA324 docker=$(command -v docker > /dev/null && echo yes || echo no) colima=$(command -v colima > /dev/null && echo yes || echo no) nested_virt=$(sysctl -n kern.hv_support 2>/dev/null)"
