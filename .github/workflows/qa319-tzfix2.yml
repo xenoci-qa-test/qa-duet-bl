@@ -1,0 +1,36 @@
+name: qa319-tzfix2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  t:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          mkdir -p /tmp/z319/Sources/Z319 /tmp/z319/Tests/Z319Tests && cd /tmp/z319
+          printf '// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(name: "Z319", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: "Z319", targets: ["Z319"])], targets: [.target(name: "Z319"), .testTarget(name: "Z319Tests", dependencies: ["Z319"])])\n' > Package.swift
+          echo 'public let x = 1' > Sources/Z319/Z.swift
+          cat > Tests/Z319Tests/T.swift <<'SW'
+          import XCTest
+          final class T: XCTestCase {
+            func testTZ() { print("ZZ tz=\(TimeZone.current.identifier) env=\(ProcessInfo.processInfo.environment["TZ"] ?? "none") END") }
+          }
+          SW
+          z() { readlink /etc/localtime | sed 's#.*/zoneinfo/##'; }
+          t() { n=$1; d=$2; shift 2; env "$@" xcodebuild test -scheme Z319 -destination "$d" -derivedDataPath dd > "$n.log" 2>&1; echo "::notice::QA319 $n rc=$? [$(grep -oE 'ZZ .* END' "$n.log" | head -1)]"; }
+          S='platform=iOS Simulator,name=iPhone 17'
+          t runner_mac platform=macOS TEST_RUNNER_TZ=UTC
+          t runner_sim "$S" TEST_RUNNER_TZ=UTC
+          xcrun simctl shutdown all
+          for n in GMT Etc/UTC UTC; do
+            o=$(sudo -n systemsetup -settimezone $n 2>&1 < /dev/null); r=$?
+            echo "::notice::QA319 systemsetup $n rc=$r now=$(z) out=[$(echo "$o" | tr '\n' ' ' | cut -c1-200)]"
+          done
+          if [ "$(z)" = America/Los_Angeles ]; then
+            o=$(sudo -n ln -sfh /var/db/timezone/zoneinfo/UTC /etc/localtime 2>&1); echo "::notice::QA319 symlink rc=$? now=$(z) out=[$(echo "$o" | cut -c1-160)]"
+          fi
+          t system_mac platform=macOS A=1
+          t system_sim "$S" A=1
+          xcrun simctl shutdown all
