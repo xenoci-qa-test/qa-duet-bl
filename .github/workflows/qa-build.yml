@@ -6,22 +6,38 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 22
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: element-hq/element-x-ios
-      - name: change one source file and build again
+          repository: mastodon/mastodon-ios
+      - name: build Mastodon with the whole log on screen
         run: |
-          say() { echo "::notice::BIG $*"; }
-          dd="$HOME/Library/Developer/Xcode/DerivedData/"
-          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh "$dd" 2>/dev/null | cut -f1) commit=$(git rev-parse --short HEAD)"
-          f=$(git ls-files 'ElementX/Sources/*HomeScreen*ViewModel.swift' | head -1); [ -n "$f" ] || { echo "file not found"; exit 9; }
-          printf '\nprivate func qaRun%s() -> Int { %s }\n' "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" >> "$f"; say "changed $f"
-          a=$(date +%s); xcodegen > gen.log 2>&1 || { tail -20 gen.log; exit 8; }
-          c=(-project ElementX.xcodeproj -scheme ElementX -destination 'generic/platform=iOS Simulator' -skipMacroValidation -skipPackagePluginValidation)
-          xcodebuild -resolvePackageDependencies "${c[@]:0:4}" > spm.log 2>&1; say "prepare secs=$(( $(date +%s) - a ))"
-          a=$(date +%s); xcodebuild build "${c[@]}" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 > b.log 2>&1; r=$?
-          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -c '^SwiftCompile ' b.log) in targets=[$(grep '^SwiftCompile ' b.log | grep -o "in target '[^']*'" | sort | uniq -c | sort -rn | head -4 | tr -s ' ' | tr '\n' ';')] size=$(du -sh "$dd" | cut -f1)"
-          [ $r = 0 ] || tail -30 b.log
+          a=$(date +%s)
+          xcodebuild build -project Mastodon.xcodeproj -scheme Mastodon -destination 'generic/platform=iOS Simulator' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO ARCHS=arm64 2>&1 | tee "$RUNNER_TEMP/b.log"; r=${PIPESTATUS[0]}
+          echo "::notice::MASTO run=$GITHUB_RUN_NUMBER build rc=$r secs=$(( $(date +%s) - a )) lines=$(wc -l < "$RUNNER_TEMP/b.log" | tr -d ' ') compiled=$(grep -c '^SwiftCompile ' "$RUNNER_TEMP/b.log") kept=$(du -sh ~/Library/Developer/Xcode/DerivedData/ | cut -f1) end=$(date -u +%T)"
           exit $r
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rust compile error
+        run: |
+          rm -rf rs; mkdir -p rs/src; cd rs
+          printf '%s\n' '[package]' 'name = "shop"' 'version = "0.1.0"' 'edition = "2021"' > Cargo.toml
+          printf '%s\n' 'fn total(items: &[(u32, u32)]) -> u32 {' '    items.iter().map(|(p, n)| p * n).sum()' '}' 'fn main() {' '    let name: String = total(&[(10, 2)]);' '    println!("{name}");' '}' > src/main.rs
+          cargo build
+  probe:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Go test with one wrong price
+        run: |
+          rm -rf gt; mkdir gt; cd gt; go mod init example.com/shop
+          printf '%s\n' 'package shop' '' 'func Total(p, n int) int { return p * n }' > shop.go
+          printf '%s\n' 'package shop' '' 'import "testing"' '' 'func TestTotal(t *testing.T) {' '  if got := Total(10, 2); got != 22 {' '    t.Errorf("Total(10, 2) = %d, want 22", got)' '  }' '}' > shop_test.go
+          go test ./...
