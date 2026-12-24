@@ -6,45 +6,45 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 14
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: vapor/template-bare
-      - name: build and test a Vapor server
+      - name: accessibility audit and speed test in a small app
         run: |
-          say() { echo "::notice::VAPOR $*"; }
-          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh .build 2>/dev/null | cut -f1) files=[$(ls | tr '\n' ' ' | cut -c1-120)]"
-          f=$(find . -name '*.swift' -path '*Sources*' | head -1); printf '\n// run %s\n' "$GITHUB_RUN_NUMBER" >> "$f"
-          a=$(date +%s); swift build --build-tests > b.log 2>&1; b=$?; say "build rc=$b secs=$(( $(date +%s) - a )) [$(tail -1 b.log | cut -c1-140)]"
-          a=$(date +%s); swift test --skip-build > t.log 2>&1; t=$?; say "test rc=$t secs=$(( $(date +%s) - a )) [$(grep -E 'Test run with|Executed' t.log | tail -1 | cut -c1-140)]"
-          [ $b = 0 ] || grep -m5 'error:' b.log
-          [ $b = 0 ] && [ $t = 0 ]
+          rm -rf aa; mkdir -p aa/App aa/UITests; cd aa
+          printf '%s\n' 'name: Shop' 'options: {bundleIdPrefix: dev.example}' 'targets:' '  Shop:' '    {type: application, platform: iOS, deploymentTarget: "17.0", sources: App, settings: {GENERATE_INFOPLIST_FILE: YES}}' '  ShopUITests:' '    {type: bundle.ui-testing, platform: iOS, deploymentTarget: "17.0", sources: UITests, settings: {GENERATE_INFOPLIST_FILE: YES}, dependencies: [{target: Shop}]}' 'schemes:' '  Shop:' '    build: {targets: {Shop: all, ShopUITests: [test]}}' '    test: {targets: [ShopUITests]}' > project.yml
+          printf '%s\n' 'import SwiftUI' '@main struct ShopApp: App {' '  var body: some Scene { WindowGroup { VStack(spacing: 30) {' '    Text("Pay now").font(.system(size: 9)).foregroundStyle(Color(white: 0.88))' '    Button {} label: { Image(uiImage: UIImage(systemName: "cart")!).frame(width: 12, height: 12) }' '  } } }' '}' > App/ShopApp.swift
+          printf '%s\n' 'import XCTest' 'final class ShopUITests: XCTestCase {' '  @MainActor func testAccessibility() throws {' '    let app = XCUIApplication(); app.launch()' '    try app.performAccessibilityAudit()' '  }' '  func testSpeed() {' '    measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) { _ = (0..<200_000).map(String.init).joined() }' '  }' '}' > UITests/ShopUITests.swift
+          command -v xcodegen > /dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild test -project Shop.xcodeproj -scheme Shop -destination 'platform=iOS Simulator,name=iPhone 17' 2>&1 | grep -E "error:|measured|Test Case|\*\* TEST"
+          exit ${PIPESTATUS[0]}
   tool:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     steps:
-      - name: record the Mac screen and script an app
+      - name: push message and screen recording in the simulator
         run: |
-          say() { echo "::notice::SCREEN $*"; }
-          t() { perl -e 'alarm 25; exec @ARGV' "$@"; }
-          rm -rf "$RUNNER_TEMP/sc"; mkdir "$RUNNER_TEMP/sc"; cd "$RUNNER_TEMP/sc"
-          t screencapture -x a.png 2> e1; say "picture rc=$? size=$(wc -c < a.png 2>/dev/null | tr -d ' ') $(sips -g pixelWidth -g pixelHeight a.png 2>/dev/null | awk '/pixel/ {printf "%s ", $2}') [$(head -1 e1)]"
-          t screencapture -x -V 4 v.mov 2> e2; say "video rc=$? size=$(wc -c < v.mov 2>/dev/null | tr -d ' ') [$(head -1 e2)]"
-          t osascript -e 'tell application "TextEdit" to make new document with properties {text:"hello"}' > o1 2>&1; say "textedit rc=$? [$(head -1 o1 | cut -c1-120)]"
-          t osascript -e 'tell application "System Events" to keystroke " world"' > o2 2>&1; k=$?
-          sleep 1; x=$(t osascript -e 'tell application "TextEdit" to get text of document 1' 2>&1 | head -1); say "keystroke rc=$k text=[$x] [$(head -1 o2 | cut -c1-120)]"
-          pkill TextEdit; [ "$x" = "hello world" ] || [ "$x" = " worldhello" ]
+          say() { echo "::notice::SIM $*"; }
+          t() { perl -e 'alarm 60; exec @ARGV' "$@"; }
+          rm -rf "$RUNNER_TEMP/sm"; mkdir "$RUNNER_TEMP/sm"; cd "$RUNNER_TEMP/sm"
+          d=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "iPhone 17")][-1].udid')
+          a=$(date +%s); xcrun simctl boot "$d" 2> e0; perl -e 'alarm 120; exec @ARGV' xcrun simctl bootstatus "$d" > /dev/null; say "boot rc=$? secs=$(( $(date +%s) - a ))"
+          printf '%s\n' '{"aps":{"alert":{"title":"Order 7","body":"Your order is ready"},"sound":"default"}}' > p.apns
+          xcrun simctl io "$d" recordVideo --codec h264 v.mp4 2> e1 & v=$!
+          sleep 3; t xcrun simctl openurl "$d" https://example.com; o=$?; t xcrun simctl push "$d" com.apple.mobilesafari p.apns > e2 2>&1; p=$?; sleep 5
+          kill -INT $v; wait $v; r=$?
+          say "openurl rc=$o push rc=$p [$(tail -1 e2)] video rc=$r size=$(wc -c < v.mp4 | tr -d ' ') length=$(mdls -raw -name kMDItemDurationSeconds v.mp4 | cut -c1-5) [$(tail -1 e1)]"
+          [ $p = 0 ] && [ -s v.mp4 ]
   probe:
     runs-on: xenobox-macos-latest
     timeout-minutes: 6
     steps:
-      - name: download the same action 20 times
+      - name: install ffmpeg and convert a video
         run: |
-          rm -f dl.txt; bad=0
-          for i in $(seq 20); do
-            r=$(curl -sL -o /dev/null --max-time 12 -w '%{http_code} %{time_starttransfer} %{time_total}' https://codeload.github.com/actions/checkout/tar.gz/refs/tags/v4); c=$?
-            echo "$i rc=$c $r" | tee -a dl.txt; [ $c = 0 ] || bad=$(( bad + 1 )); sleep 1
-          done
-          echo "::notice::DOWNLOAD failed=$bad of 20 slowest=[$(sort -k5 -n dl.txt | tail -1)] fastest=[$(sort -k5 -n dl.txt | head -1)]"
-          [ $bad = 0 ]
+          say() { echo "::notice::FFMPEG $*"; }
+          a=$(date +%s); command -v ffmpeg > /dev/null; h=$?; [ $h = 0 ] || brew install ffmpeg > "$RUNNER_TEMP/i.log" 2>&1; r=$?
+          say "already=$h install rc=$r secs=$(( $(date +%s) - a )) $(ffmpeg -version | head -1 | cut -d' ' -f1-3)"
+          cd "$RUNNER_TEMP"; ffmpeg -y -loglevel error -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 20 -c:v libx264 in.mp4; m=$?
+          a=$(date +%s); ffmpeg -y -loglevel error -i in.mp4 -c:v hevc_videotoolbox -b:v 4M out.mp4 2> h.log; x=$?
+          say "make rc=$m hardware rc=$x secs=$(( $(date +%s) - a )) size=$(wc -c < out.mp4 | tr -d ' ') [$(head -1 h.log | cut -c1-160)]"
+          [ $r = 0 ] && [ $m = 0 ] && [ $x = 0 ]
