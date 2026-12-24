@@ -11,15 +11,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: element-hq/element-x-ios
-      - name: build a large app into the default DerivedData folder
+      - name: change one source file and build again
         run: |
           say() { echo "::notice::BIG $*"; }
-          dd="$HOME/Library/Developer/Xcode/DerivedData"
-          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh "$dd" 2>/dev/null | cut -f1) cpu=$(sysctl -n hw.ncpu) mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB"
-          a=$(date +%s); xcodegen > gen.log 2>&1; r=$?; say "xcodegen rc=$r secs=$(( $(date +%s) - a ))"; [ $r = 0 ] || { tail -20 gen.log; exit $r; }
+          dd="$HOME/Library/Developer/Xcode/DerivedData/"
+          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh "$dd" 2>/dev/null | cut -f1) commit=$(git rev-parse --short HEAD)"
+          f=$(git ls-files 'ElementX/Sources/*HomeScreen*ViewModel.swift' | head -1); [ -n "$f" ] || { echo "file not found"; exit 9; }
+          printf '\nprivate func qaRun%s() -> Int { %s }\n' "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" >> "$f"; say "changed $f"
+          a=$(date +%s); xcodegen > gen.log 2>&1 || { tail -20 gen.log; exit 8; }
           c=(-project ElementX.xcodeproj -scheme ElementX -destination 'generic/platform=iOS Simulator' -skipMacroValidation -skipPackagePluginValidation)
-          a=$(date +%s); xcodebuild -resolvePackageDependencies "${c[@]:0:4}" > spm.log 2>&1; r=$?; say "packages rc=$r secs=$(( $(date +%s) - a ))"
+          xcodebuild -resolvePackageDependencies "${c[@]:0:4}" > spm.log 2>&1; say "prepare secs=$(( $(date +%s) - a ))"
           a=$(date +%s); xcodebuild build "${c[@]}" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 > b.log 2>&1; r=$?
-          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -c '^SwiftCompile ' b.log) lines=$(wc -l < b.log | tr -d ' ') size=$(du -sh "$dd" | cut -f1) err=[$(grep 'error:' b.log | head -1 | cut -c1-200)]"
+          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -c '^SwiftCompile ' b.log) in targets=[$(grep '^SwiftCompile ' b.log | grep -o "in target '[^']*'" | sort | uniq -c | sort -rn | head -4 | tr -s ' ' | tr '\n' ';')] size=$(du -sh "$dd" | cut -f1)"
           [ $r = 0 ] || tail -30 b.log
           exit $r
