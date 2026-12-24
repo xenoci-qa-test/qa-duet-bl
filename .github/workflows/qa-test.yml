@@ -6,22 +6,42 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: flutter/samples
+          sparse-checkout: testing_app
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: flutter integration test on a simulator
+        working-directory: testing_app
+        run: |
+          say() { echo "::notice::FLUT $*"; }
+          a=$(date +%s); flutter pub get > pub.log 2>&1; r=$?; say "$(flutter --version | head -1 | cut -c1-60) pub rc=$r secs=$(( $(date +%s) - a ))"
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name=="iPhone 17")][-1].udid')
+          a=$(date +%s); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null; say "simulator ready secs=$(( $(date +%s) - a ))"
+          bad=0
+          for n in 1 2; do
+            a=$(date +%s); perl -e 'alarm 300; exec @ARGV' flutter test integration_test -d "$id" > "t$n.log" 2>&1; r=$?; [ $r = 0 ] || bad=1
+            say "round=$n rc=$r secs=$(( $(date +%s) - a )) xcode=[$(grep -o 'Xcode build done.*' "t$n.log" | tr -s ' ' | tail -1)] last=[$(tr '\r' '\n' < "t$n.log" | grep -v '^ *$' | tail -1 | cut -c1-160)]"
+          done
+          exit $bad
+  tool:
+    runs-on: xenobox-macos-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: nalexn/clean-architecture-swiftui
-      - name: which Xcode can run simulator tests
+          repository: SDWebImage/SDWebImage
+      - name: CocoaPods library tests with a raised iOS version
         run: |
-          echo "::notice::XC mac=$(sw_vers -productVersion) runtimes=[$(xcrun simctl list runtimes | grep -o 'iOS [0-9.]*' | sort -uV | tr '\n' ' ')]"
-          seen=" "
-          for v in 27.1 27.0 26.5; do
-            export DEVELOPER_DIR=/Applications/Xcode_$v.app/Contents/Developer
-            real=$(xcodebuild -version 2>&1 | head -1 | awk '{print $2}')
-            case "$seen" in *" $real "*) echo "::notice::XC asked=$v real=$real already tested"; continue;; esac
-            seen="$seen$real "
-            c=(-project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/dd$v")
-            a=$(date +%s); xcodebuild build-for-testing "${c[@]}" > b.log 2>&1; b=$?; m=$(date +%s)
-            perl -e 'alarm 100; exec @ARGV' xcodebuild test-without-building "${c[@]}" -only-testing:UnitTests/CountriesListTests > t.log 2>&1; r=$?
-            echo "::notice::XC asked=$v real=$real build=$b/$(( m - a ))s test=$r/$(( $(date +%s) - m ))s passed=$(grep -cE '^Test case .* passed' t.log) err=[$(grep -oE 'error: .*|unable to connect to "[^"]*"' b.log t.log | head -1 | cut -c1-160)]"
-          done
+          say() { echo "::notice::SDW $*"; }
+          a=$(date +%s); pod install > pod.log 2>&1; r=$?; say "pod $(pod --version) rc=$r secs=$(( $(date +%s) - a ))"
+          c=(-workspace SDWebImage.xcworkspace -scheme "Tests iOS" -destination 'platform=iOS Simulator,name=iPhone 17' IPHONEOS_DEPLOYMENT_TARGET=15.0)
+          a=$(date +%s); xcodebuild build-for-testing "${c[@]}" > b.log 2>&1; r=$?; say "build rc=$r secs=$(( $(date +%s) - a )) err=[$(grep 'error:' b.log | head -1 | cut -c1-200)]"
+          [ $r = 0 ] || exit $r
+          a=$(date +%s); perl -e 'alarm 400; exec @ARGV' xcodebuild test-without-building "${c[@]}" -collect-test-diagnostics never > t.log 2>&1; r=$?
+          say "test rc=$r secs=$(( $(date +%s) - a )) passed=$(grep -cE "^Test Case .* passed" t.log) failed=[$(grep -oE "^Test Case .* failed" t.log | cut -d"'" -f2 | tr '\n' ' ' | cut -c1-300)]"
+          tail -5 t.log
