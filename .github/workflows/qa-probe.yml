@@ -1,59 +1,35 @@
 name: qa-probe
 on: workflow_dispatch
-permissions:
-  contents: read
-  id-token: write
-  attestations: write
 defaults:
   run:
     shell: bash {0}
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 1
+    timeout-minutes: 6
     steps:
-      - name: run past the one minute limit
-        run: |
-          trap 'echo "::notice::LIMIT got a stop signal at $(date -u +%T)"' INT TERM
-          echo "::notice::LIMIT start $(date -u +%T)"
-          for i in $(seq 1 40); do echo "tick $i $(date -u +%T)"; sleep 5; done
-      - name: clean up
-        if: always()
-        run: echo "::notice::LIMIT cleanup ran at $(date -u +%T) job=${{ job.status }}"
+      - uses: actions/checkout@v4
+        with:
+          repository: nalexn/clean-architecture-swiftui
+      - name: build for a device without a signing team
+        run: xcodebuild build -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'generic/platform=iOS' DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Automatic
   tool:
     runs-on: xenobox-macos-latest
     timeout-minutes: 5
-    outputs:
-      digest: ${{ steps.make.outputs.digest }}
     steps:
-      - id: make
-        name: build a small command line tool
+      - name: link a function that does not exist
         run: |
-          rm -rf out; mkdir out; echo 'print("hello from qa")' > main.swift
-          swiftc -O main.swift -o out/qa-hello; r=$?
-          d=$(shasum -a 256 out/qa-hello | cut -d' ' -f1); echo "digest=$d" >> "$GITHUB_OUTPUT"
-          echo "::notice::ATTEST build rc=$r says=[$(./out/qa-hello)] sha=$d"
-      - id: attest
-        continue-on-error: true
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: out/qa-hello
-      - name: check the attestation and print awkward log lines
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "::notice::ATTEST outcome=${{ steps.attest.outcome }} url=${{ steps.attest.outputs.attestation-url }}"
-          v=$(gh attestation verify out/qa-hello --repo "$GITHUB_REPOSITORY" 2>&1); r=$?
-          echo "::notice::ATTEST verify rc=$r last=[$(echo "$v" | grep -v '^ *$' | tail -1 | cut -c1-200)]"
-          python3 -c 'print("L" * 200000 + "END")'
-          printf '\033[31mred\033[0m \033[1;34mblue\033[0m\n'; printf 'progress 10%%\rprogress 100%%\n'
-          echo "::notice::ATTEST long line done"
+          rm -rf L; mkdir -p L/Sources/L; cd L
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "L", targets: [.executableTarget(name: "L")])' > Package.swift
+          printf '%s\n' '@_silgen_name("qa_missing_function") func missing() -> Int32' 'print(missing())' > Sources/L/main.swift
+          swift build
   probe:
-    needs: [app, tool]
-    if: ${{ always() }}
     runs-on: xenobox-macos-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - run: |
-          echo "::notice::NEXT app=${{ needs.app.result }} tool=${{ needs.tool.result }} digest=${{ needs.tool.outputs.digest }}"
-          [ -n "${{ needs.tool.outputs.digest }}" ]
+      - name: ask for a package version that does not exist
+        run: |
+          rm -rf P; mkdir -p P/Sources/P; cd P
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "P", dependencies: [.package(url: "https://github.com/apple/swift-argument-parser", exact: "99.0.0")], targets: [.executableTarget(name: "P", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")])])' > Package.swift
+          echo 'print("hi")' > Sources/P/main.swift
+          swift build
