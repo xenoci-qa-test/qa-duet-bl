@@ -4,18 +4,42 @@ defaults:
   run:
     shell: bash {0}
 jobs:
-  probe:
+  app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          clean: false
-      - name: which folders survived from the last run
+          repository: mastodon/mastodon-ios
+      - name: build with fixed file times
         run: |
-          kept=""; gone=""
-          for d in Pods DerivedData node_modules .build Carthage/Build myfolder "$HOME/Library/Developer/Xcode/DerivedData/probe" "$HOME/Library/Caches/CocoaPods" "$HOME/Library/Caches/Homebrew" "$HOME/.gradle"; do
-            n=${d/#$HOME/home}; if [ -s "$d/qa-mark" ]; then kept="$kept $n=$(cat "$d/qa-mark")"; else gone="$gone $n"; fi
-            mkdir -p "$d"; echo "run$GITHUB_RUN_NUMBER" > "$d/qa-mark"; head -c 3000000 /dev/urandom > "$d/qa-fill"
-          done
-          echo "::notice::KEEP run=$GITHUB_RUN_NUMBER kept=[$kept ] gone=[$gone ]"
+          git ls-files -z | xargs -0 touch -h -t 202601010000
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          k=$(du -sh ~/Library/Developer/Xcode/DerivedData/ 2>/dev/null | cut -f1); a=$(date +%s)
+          xcodebuild build -project Mastodon.xcodeproj -scheme Mastodon -destination 'generic/platform=iOS Simulator' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO ARCHS=arm64 > "$RUNNER_TEMP/b.log" 2>&1; r=$?
+          echo "::notice::FIXED run=$GITHUB_RUN_NUMBER kept=$k rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -c '^SwiftCompile ' "$RUNNER_TEMP/b.log")"
+          [ $r = 0 ] || grep -m5 'error:' "$RUNNER_TEMP/b.log"
+          exit $r
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mastodon/mastodon-ios
+      - name: build with the times checkout gives
+        run: |
+          k=$(du -sh ~/Library/Developer/Xcode/DerivedData/ 2>/dev/null | cut -f1); a=$(date +%s)
+          xcodebuild build -project Mastodon.xcodeproj -scheme Mastodon -destination 'generic/platform=iOS Simulator' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO ARCHS=arm64 > "$RUNNER_TEMP/b.log" 2>&1; r=$?
+          echo "::notice::PLAIN run=$GITHUB_RUN_NUMBER kept=$k rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -c '^SwiftCompile ' "$RUNNER_TEMP/b.log")"
+          [ $r = 0 ] || grep -m5 'error:' "$RUNNER_TEMP/b.log"
+          exit $r
+  probe:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 3
+    steps:
+      - name: Swift file with a merge conflict left in it
+        run: |
+          rm -rf mc; mkdir mc; cd mc
+          printf '%s\n' 'let price = 10' '<<<<<<< HEAD' 'let count = 2' '=======' 'let count = 3' '>>>>>>> feature' 'print(price * count)' > main.swift
+          swiftc main.swift -o shop
