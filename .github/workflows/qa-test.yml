@@ -8,23 +8,64 @@ jobs:
     runs-on: xenobox-macos-latest
     timeout-minutes: 14
     steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: flutter/samples
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - name: flutter integration test on a simulator
-        working-directory: testing_app
+      - name: drive Safari on a simulator with Appium
         run: |
-          say() { echo "::notice::FLUT $*"; }
-          a=$(date +%s); flutter pub get > pub.log 2>&1; r=$?; say "$(flutter --version | head -1 | cut -c1-60) pub rc=$r secs=$(( $(date +%s) - a ))"
-          [ $r = 0 ] || { tail -20 pub.log; exit $r; }
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name=="iPhone 17")][-1].udid')
-          a=$(date +%s); xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null; say "simulator ready secs=$(( $(date +%s) - a ))"
-          bad=0
-          for n in 1 2; do
-            a=$(date +%s); perl -e 'alarm 300; exec @ARGV' flutter test integration_test -d "$id" > "t$n.log" 2>&1; r=$?; [ $r = 0 ] || { bad=1; tail -20 "t$n.log"; }
-            say "round=$n rc=$r secs=$(( $(date +%s) - a )) xcode=[$(grep -o 'Xcode build done.*' "t$n.log" | tr -s ' ' | tail -1)] last=[$(tr '\r' '\n' < "t$n.log" | grep -v '^ *$' | tail -1 | cut -c1-160)]"
-          done
-          exit $bad
+          say() { echo "::notice::APPIUM $*"; }
+          rm -rf "$RUNNER_TEMP/ap"; mkdir "$RUNNER_TEMP/ap"; cd "$RUNNER_TEMP/ap"; export APPIUM_HOME="$PWD/home"
+          a=$(date +%s); npm init -y > /dev/null; npm install appium --no-audit --no-fund > npm.log 2>&1; r=$?
+          npx appium driver install xcuitest > drv.log 2>&1; say "npm=$r driver=$? secs=$(( $(date +%s) - a )) version=$(npx appium --version 2>/dev/null)"
+          npx appium --log-level info > srv.log 2>&1 & p=$!
+          for i in $(seq 40); do curl -sf http://127.0.0.1:4723/status > /dev/null && break; sleep 1; done
+          a=$(date +%s)
+          curl -s --max-time 480 -H 'Content-Type: application/json' -d '{"capabilities":{"alwaysMatch":{"platformName":"iOS","browserName":"Safari","appium:automationName":"XCUITest","appium:deviceName":"iPhone 17","appium:derivedDataPath":"'"$RUNNER_TEMP"'/wda","appium:wdaLaunchTimeout":400000,"appium:simulatorStartupTimeout":240000}}}' http://127.0.0.1:4723/session > s.json; r=$?
+          id=$(jq -r '.value.sessionId // empty' s.json); say "session rc=$r secs=$(( $(date +%s) - a )) ok=$([ -n "$id" ] && echo yes || echo no) err=[$(jq -r '.value.message // empty' s.json | head -1 | cut -c1-200)]"
+          if [ -n "$id" ]; then
+            u=http://127.0.0.1:4723/session/$id; a=$(date +%s)
+            curl -s --max-time 90 -H 'Content-Type: application/json' -d '{"url":"https://example.com"}' "$u/url" > /dev/null
+            t=$(curl -s --max-time 30 "$u/title" | jq -r '.value | tostring' | cut -c1-120); say "title=[$t] secs=$(( $(date +%s) - a ))"
+            curl -s -X DELETE --max-time 60 "$u" > /dev/null
+          else tail -30 srv.log; fi
+          kill $p; [ "$t" = "Example Domain" ]
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - name: a small Swift package with an injection bug
+        run: |
+          rm -rf cq; mkdir -p cq/Sources/cq
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "cq", targets: [.executableTarget(name: "cq")])' > cq/Package.swift
+          printf '%s\n' 'import Foundation' 'import SQLite3' 'let name = try String(contentsOf: URL(string: "https://example.com/")!, encoding: .utf8)' 'var db: OpaquePointer?' 'sqlite3_open(":memory:", &db)' 'sqlite3_exec(db, "SELECT * FROM t WHERE n = '"'"'" + name + "'"'"'", nil, nil, nil)' > cq/Sources/cq/main.swift
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: swift
+          build-mode: manual
+      - name: build under CodeQL
+        run: a=$(date +%s); cd cq && swift build; r=$?; echo "::notice::CODEQL build rc=$r secs=$(( $(date +%s) - a ))"; exit $r
+      - uses: github/codeql-action/analyze@v4
+        with:
+          upload: never
+          output: cq-out
+      - name: result
+        if: always()
+        run: |
+          s=$(ls cq-out/*.sarif 2>/dev/null | head -1)
+          echo "::notice::CODEQL sarif=[$s] results=$(jq '[.runs[].results[]] | length' "$s") rules=[$(jq -r '[.runs[].results[] | .ruleId + "@" + (.locations[0].physicalLocation.region.startLine|tostring)] | join(" ")' "$s")]"
+  probe:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: DocC site and MLX on the GPU
+        run: |
+          say() { echo "::notice::DOCS $*"; }
+          rm -rf "$RUNNER_TEMP/dm"; mkdir "$RUNNER_TEMP/dm"; cd "$RUNNER_TEMP/dm"
+          git clone -q --depth 1 https://github.com/apple/swift-argument-parser ap && cd ap || exit 9
+          a=$(date +%s); xcodebuild docbuild -scheme ArgumentParser -destination 'platform=macOS' -derivedDataPath ../dd > ../d.log 2>&1; r=$?
+          x=$(find ../dd -name 'ArgumentParser.doccarchive' | head -1)
+          xcrun docc process-archive transform-for-static-hosting "$x" --output-path ../site --hosting-base-path docs > ../t.log 2>&1
+          say "docbuild rc=$r html=$? secs=$(( $(date +%s) - a )) pages=$(find ../site -name '*.html' | wc -l | tr -d ' ') err=[$(grep -E 'error:' ../d.log | head -1 | cut -c1-160)]"
+          cd ..; a=$(date +%s); python3 -m venv v && v/bin/pip -q install mlx > p.log 2>&1; m=$?
+          printf '%s\n' 'import mlx.core as mx, time' 'a = mx.random.normal((2048, 2048))' 't = time.time()' 'for _ in range(20): a = mx.tanh(a @ a / 2048)' 'mx.eval(a)' 'print(mx.default_device(), round(time.time() - t, 2), "s")' > m.py
+          o=$(perl -e 'alarm 90; exec @ARGV' v/bin/python m.py 2>&1); q=$?
+          say "mlx pip=$m run=$q secs=$(( $(date +%s) - a )) python=$(python3 --version) [$(echo "$o" | tail -1 | cut -c1-200)]"
+          [ $r = 0 ] && [ $q = 0 ]
