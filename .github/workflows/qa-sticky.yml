@@ -6,10 +6,16 @@ defaults:
 jobs:
   probe:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
-      - run: |
-          d=~/Library/Developer/Xcode/DerivedData/probe; mkdir -p "$d"
-          echo "::notice::STICKY run=$GITHUB_RUN_NUMBER try=$GITHUB_RUN_ATTEMPT before=[$(cat "$d/marker" 2>/dev/null)] runner=$RUNNER_NAME"
-          echo "run$GITHUB_RUN_NUMBER-try$GITHUB_RUN_ATTEMPT" > "$d/marker"
-          sleep 8
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - name: which folders survived from the last run
+        run: |
+          kept=""; gone=""
+          for d in Pods DerivedData node_modules .build Carthage/Build myfolder "$HOME/Library/Developer/Xcode/DerivedData/probe" "$HOME/Library/Caches/CocoaPods" "$HOME/Library/Caches/Homebrew" "$HOME/.gradle"; do
+            n=${d/#$HOME/home}; if [ -s "$d/qa-mark" ]; then kept="$kept $n=$(cat "$d/qa-mark")"; else gone="$gone $n"; fi
+            mkdir -p "$d"; echo "run$GITHUB_RUN_NUMBER" > "$d/qa-mark"; head -c 3000000 /dev/urandom > "$d/qa-fill"
+          done
+          echo "::notice::KEEP run=$GITHUB_RUN_NUMBER kept=[$kept ] gone=[$gone ]"
