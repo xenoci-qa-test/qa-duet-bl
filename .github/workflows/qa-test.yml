@@ -8,64 +8,43 @@ jobs:
     runs-on: xenobox-macos-latest
     timeout-minutes: 14
     steps:
-      - name: drive Safari on a simulator with Appium
+      - uses: actions/checkout@v4
+        with:
+          repository: vapor/template-bare
+      - name: build and test a Vapor server
         run: |
-          say() { echo "::notice::APPIUM $*"; }
-          rm -rf "$RUNNER_TEMP/ap"; mkdir "$RUNNER_TEMP/ap"; cd "$RUNNER_TEMP/ap"; export APPIUM_HOME="$PWD/home"
-          a=$(date +%s); npm init -y > /dev/null; npm install appium --no-audit --no-fund > npm.log 2>&1; r=$?
-          npx appium driver install xcuitest > drv.log 2>&1; say "npm=$r driver=$? secs=$(( $(date +%s) - a )) version=$(npx appium --version 2>/dev/null)"
-          npx appium --log-level info > srv.log 2>&1 & p=$!
-          for i in $(seq 40); do curl -sf http://127.0.0.1:4723/status > /dev/null && break; sleep 1; done
-          a=$(date +%s)
-          curl -s --max-time 480 -H 'Content-Type: application/json' -d '{"capabilities":{"alwaysMatch":{"platformName":"iOS","browserName":"Safari","appium:automationName":"XCUITest","appium:deviceName":"iPhone 17","appium:derivedDataPath":"'"$RUNNER_TEMP"'/wda","appium:wdaLaunchTimeout":400000,"appium:simulatorStartupTimeout":240000}}}' http://127.0.0.1:4723/session > s.json; r=$?
-          id=$(jq -r '.value.sessionId // empty' s.json); say "session rc=$r secs=$(( $(date +%s) - a )) ok=$([ -n "$id" ] && echo yes || echo no) err=[$(jq -r '.value.message // empty' s.json | head -1 | cut -c1-200)]"
-          if [ -n "$id" ]; then
-            u=http://127.0.0.1:4723/session/$id; a=$(date +%s)
-            curl -s --max-time 90 -H 'Content-Type: application/json' -d '{"url":"https://example.com"}' "$u/url" > /dev/null
-            t=$(curl -s --max-time 30 "$u/title" | jq -r '.value | tostring' | cut -c1-120); say "title=[$t] secs=$(( $(date +%s) - a ))"
-            curl -s -X DELETE --max-time 60 "$u" > /dev/null
-          else tail -30 srv.log; fi
-          kill $p; [ "$t" = "Example Domain" ]
+          say() { echo "::notice::VAPOR $*"; }
+          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh .build 2>/dev/null | cut -f1) files=[$(ls | tr '\n' ' ' | cut -c1-120)]"
+          f=$(find . -name '*.swift' -path '*Sources*' | head -1); printf '\n// run %s\n' "$GITHUB_RUN_NUMBER" >> "$f"
+          a=$(date +%s); swift build --build-tests > b.log 2>&1; b=$?; say "build rc=$b secs=$(( $(date +%s) - a )) [$(tail -1 b.log | cut -c1-140)]"
+          a=$(date +%s); swift test --skip-build > t.log 2>&1; t=$?; say "test rc=$t secs=$(( $(date +%s) - a )) [$(grep -E 'Test run with|Executed' t.log | tail -1 | cut -c1-140)]"
+          [ $b = 0 ] || grep -m5 'error:' b.log
+          [ $b = 0 ] && [ $t = 0 ]
   tool:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 14
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-      - name: a small Swift package with an injection bug
+      - name: record the Mac screen and script an app
         run: |
-          rm -rf cq; mkdir -p cq/Sources/cq
-          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "cq", targets: [.executableTarget(name: "cq")])' > cq/Package.swift
-          printf '%s\n' 'import Foundation' 'import SQLite3' 'let name = try String(contentsOf: URL(string: "https://example.com/")!, encoding: .utf8)' 'var db: OpaquePointer?' 'sqlite3_open(":memory:", &db)' 'sqlite3_exec(db, "SELECT * FROM t WHERE n = '"'"'" + name + "'"'"'", nil, nil, nil)' > cq/Sources/cq/main.swift
-      - uses: github/codeql-action/init@v4
-        with:
-          languages: swift
-          build-mode: manual
-      - name: build under CodeQL
-        run: a=$(date +%s); cd cq && swift build; r=$?; echo "::notice::CODEQL build rc=$r secs=$(( $(date +%s) - a ))"; exit $r
-      - uses: github/codeql-action/analyze@v4
-        with:
-          upload: never
-          output: cq-out
-      - name: result
-        if: always()
-        run: |
-          s=$(ls cq-out/*.sarif 2>/dev/null | head -1)
-          echo "::notice::CODEQL sarif=[$s] results=$(jq '[.runs[].results[]] | length' "$s") rules=[$(jq -r '[.runs[].results[] | .ruleId + "@" + (.locations[0].physicalLocation.region.startLine|tostring)] | join(" ")' "$s")]"
+          say() { echo "::notice::SCREEN $*"; }
+          t() { perl -e 'alarm 25; exec @ARGV' "$@"; }
+          rm -rf "$RUNNER_TEMP/sc"; mkdir "$RUNNER_TEMP/sc"; cd "$RUNNER_TEMP/sc"
+          t screencapture -x a.png 2> e1; say "picture rc=$? size=$(wc -c < a.png 2>/dev/null | tr -d ' ') $(sips -g pixelWidth -g pixelHeight a.png 2>/dev/null | awk '/pixel/ {printf "%s ", $2}') [$(head -1 e1)]"
+          t screencapture -x -V 4 v.mov 2> e2; say "video rc=$? size=$(wc -c < v.mov 2>/dev/null | tr -d ' ') [$(head -1 e2)]"
+          t osascript -e 'tell application "TextEdit" to make new document with properties {text:"hello"}' > o1 2>&1; say "textedit rc=$? [$(head -1 o1 | cut -c1-120)]"
+          t osascript -e 'tell application "System Events" to keystroke " world"' > o2 2>&1; k=$?
+          sleep 1; x=$(t osascript -e 'tell application "TextEdit" to get text of document 1' 2>&1 | head -1); say "keystroke rc=$k text=[$x] [$(head -1 o2 | cut -c1-120)]"
+          pkill TextEdit; [ "$x" = "hello world" ] || [ "$x" = " worldhello" ]
   probe:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
-      - name: DocC site and MLX on the GPU
+      - name: download the same action 20 times
         run: |
-          say() { echo "::notice::DOCS $*"; }
-          rm -rf "$RUNNER_TEMP/dm"; mkdir "$RUNNER_TEMP/dm"; cd "$RUNNER_TEMP/dm"
-          git clone -q --depth 1 https://github.com/apple/swift-argument-parser ap && cd ap || exit 9
-          a=$(date +%s); xcodebuild docbuild -scheme ArgumentParser -destination 'platform=macOS' -derivedDataPath ../dd > ../d.log 2>&1; r=$?
-          x=$(find ../dd -name 'ArgumentParser.doccarchive' | head -1)
-          xcrun docc process-archive transform-for-static-hosting "$x" --output-path ../site --hosting-base-path docs > ../t.log 2>&1
-          say "docbuild rc=$r html=$? secs=$(( $(date +%s) - a )) pages=$(find ../site -name '*.html' | wc -l | tr -d ' ') err=[$(grep -E 'error:' ../d.log | head -1 | cut -c1-160)]"
-          cd ..; a=$(date +%s); python3 -m venv v && v/bin/pip -q install mlx > p.log 2>&1; m=$?
-          printf '%s\n' 'import mlx.core as mx, time' 'a = mx.random.normal((2048, 2048))' 't = time.time()' 'for _ in range(20): a = mx.tanh(a @ a / 2048)' 'mx.eval(a)' 'print(mx.default_device(), round(time.time() - t, 2), "s")' > m.py
-          o=$(perl -e 'alarm 90; exec @ARGV' v/bin/python m.py 2>&1); q=$?
-          say "mlx pip=$m run=$q secs=$(( $(date +%s) - a )) python=$(python3 --version) [$(echo "$o" | tail -1 | cut -c1-200)]"
-          [ $r = 0 ] && [ $q = 0 ]
+          rm -f dl.txt; bad=0
+          for i in $(seq 20); do
+            r=$(curl -sL -o /dev/null --max-time 12 -w '%{http_code} %{time_starttransfer} %{time_total}' https://codeload.github.com/actions/checkout/tar.gz/refs/tags/v4); c=$?
+            echo "$i rc=$c $r" | tee -a dl.txt; [ $c = 0 ] || bad=$(( bad + 1 )); sleep 1
+          done
+          echo "::notice::DOWNLOAD failed=$bad of 20 slowest=[$(sort -k5 -n dl.txt | tail -1)] fastest=[$(sort -k5 -n dl.txt | head -1)]"
+          [ $bad = 0 ]
