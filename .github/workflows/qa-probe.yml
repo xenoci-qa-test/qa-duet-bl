@@ -6,34 +6,36 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 5
-    steps:
-      - name: crash in the middle of a test run
-        run: |
-          rm -rf C; mkdir -p C/Sources/C C/Tests/CTests; cd C
-          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "C", targets: [.target(name: "C"), .testTarget(name: "CTests", dependencies: ["C"])])' > Package.swift
-          printf '%s\n' 'public func price(_ s: String) -> Int {' '    Int(s)!' '}' > Sources/C/C.swift
-          printf '%s\n' 'import XCTest' '@testable import C' 'final class CTests: XCTestCase {' '    func testGood() { XCTAssertEqual(price("3"), 3) }' '    func testMissingPrice() { XCTAssertEqual(price("free"), 0) }' '}' > Tests/CTests/CTests.swift
-          swift test
-  tool:
-    runs-on: xenobox-macos-latest
-    timeout-minutes: 5
-    steps:
-      - name: install from a lock file that is out of date
-        run: |
-          rm -rf N; mkdir N; cd N
-          echo '{"name":"n","version":"1.0.0","dependencies":{"left-pad":"1.3.0"}}' > package.json
-          npm install --package-lock-only > /dev/null 2>&1
-          echo '{"name":"n","version":"1.0.0","dependencies":{"left-pad":"1.3.0","is-odd":"3.0.1"}}' > package.json
-          npm ci
-  probe:
-    runs-on: xenobox-macos-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
+    env:
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+      LC_ALL: en_US.UTF-8
     steps:
       - uses: actions/checkout@v4
         with:
           repository: nalexn/clean-architecture-swiftui
-      - name: ask CocoaPods for a version that does not exist
+      - name: fastlane scan with a JUnit report
         run: |
-          printf '%s\n' "platform :ios, '17.0'" "target 'CountriesSwiftUI' do" "  use_frameworks!" "  pod 'Alamofire', '99.0.0'" "end" > Podfile
-          pod install
+          say() { echo "::notice::LANE $*"; }
+          a=$(date +%s); fastlane run run_tests project:CountriesSwiftUI.xcodeproj scheme:CountriesSwiftUI device:"iPhone 17" output_types:junit,html output_directory:out clean:true > lane.log 2>&1; r=$?
+          say "fastlane $(fastlane --version 2>/dev/null | grep -oE 'fastlane [0-9.]+' | tail -1) rc=$r secs=$(( $(date +%s) - a ))"
+          say "junit=[$(ls out 2>/dev/null | tr '\n' ' ')] $(grep -oE '<testsuites[^>]*>' out/*.junit out/*.xml 2>/dev/null | head -1 | cut -c1-200)"
+          [ $r = 0 ] || tail -30 lane.log
+          exit $r
+  tool:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 6
+    steps:
+      - name: fill the disk
+        run: |
+          say() { echo "::notice::DISK $*"; }
+          say "before $(df -h "$RUNNER_TEMP" | tail -1 | tr -s ' ')"
+          d="$RUNNER_TEMP/fill"; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT
+          a=$(date +%s); r=0; n=0
+          while [ $n -lt 40 ]; do n=$((n + 1)); mkfile 5g "$d/f$n" 2> err.log; r=$?; [ $r = 0 ] || break; done
+          say "files=$n rc=$r secs=$(( $(date +%s) - a )) err=[$(tail -1 err.log | cut -c1-160)] after $(df -h "$RUNNER_TEMP" | tail -1 | tr -s ' ')"
+          mkdir -p "$d/T/Sources/T"; cd "$d/T" || exit 9
+          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "T", targets: [.executableTarget(name: "T")])' > Package.swift
+          echo 'print("hi")' > Sources/T/main.swift
+          swift build
