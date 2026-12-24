@@ -6,54 +6,41 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Cordova app for iOS
+        run: |
+          say() { echo "::notice::CORDOVA $*"; }
+          rm -rf cd; mkdir cd; cd cd; export CI=1
+          a=$(date +%s); npx --yes cordova@latest telemetry off > 0.log 2>&1; npx cordova create shop dev.example.shop Shop > 1.log 2>&1; c=$?
+          cd shop; npx cordova platform add ios > ../2.log 2>&1; p=$?; say "create rc=$c platform rc=$p secs=$(( $(date +%s) - a )) [$(ls platforms/ios 2>/dev/null | tr '\n' ' ' | cut -c1-120)]"
+          a=$(date +%s); npx cordova build ios --emulator > ../3.log 2>&1; b=$?
+          say "build rc=$b secs=$(( $(date +%s) - a )) app=$(find platforms/ios/build -name '*.app' -maxdepth 3 | head -1) [$(grep -m1 -iE 'error' ../3.log | cut -c1-160)]"
+          [ $p = 0 ] || tail -8 ../2.log
+          [ $b = 0 ] || tail -8 ../3.log
+          [ $c = 0 ] && [ $p = 0 ] && [ $b = 0 ]
+  tool:
+    runs-on: xenobox-macos-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
         with:
-          repository: Automattic/pocket-casts-ios
-          sparse-checkout: |
-            Gemfile
-            Gemfile.lock
-            .ruby-version
-            fastlane
-      - uses: ruby/setup-ruby@v1
-      - name: bundle install with the Bundler that failed in box
+          python-version: "3.12"
+      - name: Core ML model and OpenCV from pip
         run: |
-          say() { echo "::notice::BUNDLE $*"; }
-          has() { case "${HTTPS_PROXY:-$https_proxy}" in *@*) echo with-login;; "") echo none;; *) echo plain;; esac; }
-          v=$(tail -1 Gemfile.lock | tr -d ' '); gem install bundler -v "$v" --no-document > g.log 2>&1
-          say "ruby=$(ruby -v | cut -d' ' -f2) bundler=$v proxy=$(has)"
-          bundle config set --local path "$RUNNER_TEMP/vb"; rm -rf "$RUNNER_TEMP/vb"
-          a=$(date +%s); perl -e 'alarm 240; exec @ARGV' bundle install --jobs 8 > b.log 2>&1; r=$?
-          say "install rc=$r secs=$(( $(date +%s) - a )) [$(grep -m1 -E 'Bundle complete|Error|error' b.log | cut -c1-200)]"
-          [ $r = 0 ] || tail -20 b.log
-          exit $r
-  tool:
+          say() { echo "::notice::ML $*"; }
+          rm -rf "$RUNNER_TEMP/ml"; python -m venv "$RUNNER_TEMP/ml"; . "$RUNNER_TEMP/ml/bin/activate"
+          a=$(date +%s); pip install -q coremltools opencv-python-headless numpy > p.log 2>&1; i=$?; say "pip rc=$i secs=$(( $(date +%s) - a )) $(pip list 2>/dev/null | grep -iE '^(coremltools|opencv|numpy)' | tr -s ' ' | tr '\n' ' ')"
+          printf '%s\n' 'import numpy as np, time, coremltools as ct, cv2' 'from coremltools.converters.mil import Builder as mb' '@mb.program(input_specs=[mb.TensorSpec(shape=(1, 3, 224, 224))])' 'def net(x):' '    w = np.random.rand(16, 3, 3, 3).astype(np.float32)' '    return mb.relu(x=mb.conv(x=x, weight=w, pad_type="same"), name="out")' 'm = ct.convert(net, minimum_deployment_target=ct.target.iOS17)' 'x = {"x": np.random.rand(1, 3, 224, 224).astype(np.float32)}' 'for u in (ct.ComputeUnit.CPU_ONLY, ct.ComputeUnit.ALL):' '    m.save("n.mlpackage"); k = ct.models.MLModel("n.mlpackage", compute_units=u); k.predict(x)' '    t = time.time(); [k.predict(x) for _ in range(50)]; print("::notice::ML", u.name, "predict ms", round((time.time() - t) * 20, 2))' 'im = np.zeros((1080, 1920, 3), np.uint8); t = time.time(); [cv2.GaussianBlur(im, (15, 15), 0) for _ in range(50)]; print("::notice::ML opencv blur ms", round((time.time() - t) * 20, 2))' > m.py
+          python m.py > m.log 2>&1; r=$?; grep '::notice::' m.log
+          [ $r = 0 ] || tail -6 m.log
+          [ $i = 0 ] && [ $r = 0 ]
+  probe:
     runs-on: xenobox-macos-latest
     timeout-minutes: 5
     steps:
-      - name: do common languages reach the internet
+      - name: conda environment with a package that does not exist
         run: |
-          say() { echo "::notice::NET $*"; }
-          rm -rf "$RUNNER_TEMP/nt"; mkdir "$RUNNER_TEMP/nt"; cd "$RUNNER_TEMP/nt"; u=https://example.com/; bad=""
-          t() { n=$1; shift; o=$(perl -e 'alarm 40; exec @ARGV' "$@" 2>&1); r=$?; case "$o" in *"Example Domain"*) k=ok;; *) k=FAIL; bad="$bad $n"; say "$n rc=$r [$(echo "$o" | tail -1 | cut -c1-200)]";; esac; echo "$n $k rc=$r"; }
-          t curl curl -s $u
-          t python python3 -c "import urllib.request as u; print(u.urlopen('$u').read().decode())"
-          t node node -e "fetch('$u').then(r => r.text()).then(console.log)"
-          t ruby ruby -rnet/http -e "puts Net::HTTP.get(URI('$u'))"
-          printf '%s\n' 'import java.net.URI; import java.net.http.*;' 'class T { public static void main(String[] a) throws Exception { System.out.println(HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(a[0])).build(), HttpResponse.BodyHandlers.ofString()).body()); } }' > T.java
-          t java java T.java $u
-          printf '%s\n' 'import Foundation' 'print(try String(contentsOf: URL(string: CommandLine.arguments[1])!, encoding: .utf8))' > n.swift
-          swiftc n.swift -o n > /dev/null 2>&1; t swift ./n $u
-          t perl perl -MHTTP::Tiny -e "print HTTP::Tiny->new->get('$u')->{content}"
-          t php php -r "echo file_get_contents('$u');"
-          say "failed=[$bad ]"; [ -z "$bad" ]
-  probe:
-    runs-on: xenobox-macos-latest
-    timeout-minutes: 4
-    steps:
-      - name: Gemfile asks for a version that does not exist
-        run: |
-          rm -rf gf; mkdir gf; cd gf
-          printf '%s\n' "source 'https://rubygems.org'" "gem 'cocoapods', '99.0.0'" > Gemfile
-          bundle install
+          command -v micromamba > /dev/null || brew install micromamba
+          export MAMBA_ROOT_PREFIX="$RUNNER_TEMP/mm"
+          micromamba create -y -n shop -c conda-forge python=3.13 shop-prices-zz=9.9
