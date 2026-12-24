@@ -6,56 +6,49 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
-      - name: build a new Tauri app
+      - uses: actions/checkout@v4
+        with:
+          repository: nalexn/clean-architecture-swiftui
+      - name: tests with coverage and retries
         run: |
-          say() { echo "::notice::TAURI $*"; }
-          rm -rf "$RUNNER_TEMP/tq"; mkdir "$RUNNER_TEMP/tq"; cd "$RUNNER_TEMP/tq"
-          say "rustc=[$(rustc --version 2>&1 | head -1)] cargo=[$(cargo --version 2>&1 | head -1)] node=$(node --version)"
-          a=$(date +%s); npm create tauri-app@latest qa-app -- --template vanilla --manager npm --yes > new.log 2>&1; r=$?; say "create rc=$r secs=$(( $(date +%s) - a ))"
-          cd qa-app || { tail -20 ../new.log; exit 9; }
-          a=$(date +%s); npm install --no-audit --no-fund > npm.log 2>&1; say "npm rc=$? secs=$(( $(date +%s) - a ))"
-          a=$(date +%s); npm run tauri build -- --bundles app > b.log 2>&1; r=$?
-          say "build rc=$r secs=$(( $(date +%s) - a )) app=[$(du -sh src-tauri/target/release/bundle/macos/*.app 2>/dev/null | cut -f1)] err=[$(grep -iE '^ *error' b.log | head -1 | cut -c1-160)]"
-          [ $r = 0 ] || tail -25 b.log
-          exit $r
+          say() { echo "::notice::COV $*"; }
+          rm -rf "$RUNNER_TEMP/r.xcresult"; a=$(date +%s)
+          perl -e 'alarm 420; exec @ARGV' xcodebuild test -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -enableCodeCoverage YES -retry-tests-on-failure -test-iterations 3 -resultBundlePath "$RUNNER_TEMP/r.xcresult" > t.log 2>&1; r=$?
+          say "test rc=$r secs=$(( $(date +%s) - a )) $(xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/r.xcresult" | jq -c '{result,passedTests,failedTests,skippedTests}')"
+          xcrun xccov view --report --json "$RUNNER_TEMP/r.xcresult" > c.json; v=$?
+          say "xccov rc=$v $(jq -r '[.targets[] | .name + "=" + ((.lineCoverage * 1000 | round) / 10 | tostring) + "%"] | join(" ")' c.json)"
+          echo "| target | lines |" >> "$GITHUB_STEP_SUMMARY"; echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '.targets[] | "| \(.name) | \((.lineCoverage * 1000 | round) / 10)% |"' c.json >> "$GITHUB_STEP_SUMMARY"
+          [ $r = 0 ] || grep -E 'error:' t.log | head -5
+          [ $r = 0 ] && [ $v = 0 ]
   tool:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
-      - name: PowerShell step
-        continue-on-error: true
-        shell: pwsh
-        run: Write-Output "::notice::NET pwsh $($PSVersionTable.PSVersion)"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-go@v6
         with:
-          dotnet-version: 10.0.x
-      - name: build a .NET iOS app for the simulator
+          go-version: stable
+          cache: false
+      - name: Go library as an iOS framework
         run: |
-          say() { echo "::notice::NET $*"; }
-          rm -rf "$RUNNER_TEMP/dn"; mkdir "$RUNNER_TEMP/dn"; cd "$RUNNER_TEMP/dn"
-          a=$(date +%s); dotnet workload install ios > w.log 2>&1; r=$?; say "dotnet $(dotnet --version) workload rc=$r secs=$(( $(date +%s) - a )) [$(tail -1 w.log | cut -c1-140)]"
-          [ $r = 0 ] || { tail -20 w.log; exit $r; }
-          dotnet new ios -o A > n.log 2>&1 || { tail n.log; exit 9; }
-          for x in true false; do
-            a=$(date +%s); dotnet build A -p:RuntimeIdentifier=iossimulator-arm64 -p:ValidateXcodeVersion=$x > b.log 2>&1; r=$?
-            say "build checkXcode=$x rc=$r secs=$(( $(date +%s) - a )) err=[$(grep -m1 'error ' b.log | sed 's/.*error /error /' | cut -c1-220)]"
-            [ $r = 0 ] && break
-          done
+          say() { echo "::notice::GO $*"; }
+          export GOPATH="$RUNNER_TEMP/gp"; export PATH="$GOPATH/bin:$PATH"; rm -rf "$RUNNER_TEMP/gm"; mkdir -p "$RUNNER_TEMP/gm"; cd "$RUNNER_TEMP/gm"
+          printf '%s\n' 'package hello' '' 'func Greet(name string) string { return "Hi " + name }' > hello.go
+          a=$(date +%s); go mod init example.com/hello > g.log 2>&1; go install golang.org/x/mobile/cmd/gomobile@latest >> g.log 2>&1 && go install golang.org/x/mobile/cmd/gobind@latest >> g.log 2>&1 && go get -tool golang.org/x/mobile/cmd/gobind@latest >> g.log 2>&1; r=$?
+          say "$(go version | cut -d' ' -f3) install rc=$r secs=$(( $(date +%s) - a ))"
+          a=$(date +%s); gomobile bind -target ios,iossimulator -o Hello.xcframework . >> g.log 2>&1; r=$?
+          say "bind rc=$r secs=$(( $(date +%s) - a )) size=$(du -sh Hello.xcframework 2>/dev/null | cut -f1) slices=[$(ls Hello.xcframework 2>/dev/null | tr '\n' ' ')]"
+          [ $r = 0 ] || tail -15 g.log
           exit $r
   probe:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 4
     steps:
-      - name: install an older Swift with swiftly
+      - name: two servers on one port
         run: |
-          say() { echo "::notice::SWIFTLY $*"; }
-          rm -rf "$RUNNER_TEMP/sw"; mkdir "$RUNNER_TEMP/sw"; cd "$RUNNER_TEMP/sw"
-          a=$(date +%s); curl -fsSLO https://download.swift.org/swiftly/darwin/swiftly.pkg && installer -pkg swiftly.pkg -target CurrentUserHomeDirectory > i.log 2>&1; r=$?; say "pkg rc=$r secs=$(( $(date +%s) - a ))"
-          "$HOME/.swiftly/bin/swiftly" init --quiet-shell-followup --skip-install --assume-yes > init.log 2>&1; . "$HOME/.swiftly/env.sh"
-          a=$(date +%s); swiftly install 6.1.3 --assume-yes > s.log 2>&1; r=$?; say "install rc=$r secs=$(( $(date +%s) - a )) [$(tail -1 s.log | cut -c1-140)]"
-          [ $r = 0 ] || { tail -20 s.log; exit $r; }
-          mkdir P; cd P; swift package init --type executable --name P > /dev/null
-          a=$(date +%s); swiftly run swift build +6.1.3 > b.log 2>&1; r=$?; say "$(swiftly run swift --version +6.1.3 2>&1 | grep -o 'Swift version [0-9.]*' | head -1) build rc=$r secs=$(( $(date +%s) - a )) err=[$(grep -m1 error: b.log | cut -c1-200)]"
-          exit $r
+          rm -rf sv; mkdir sv; cd sv
+          printf '%s\n' 'const http = require("http");' 'http.createServer((q, s) => s.end("ok")).listen(8080, () => console.log("up", process.pid));' > server.js
+          node server.js & sleep 1
+          node server.js
