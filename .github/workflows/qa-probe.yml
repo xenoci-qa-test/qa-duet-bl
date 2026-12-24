@@ -6,40 +6,39 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 8
+    timeout-minutes: 6
     steps:
-      - name: print 50000 lines
+      - name: leaks and Instruments on a small program
         run: |
-          python3 - <<'P'
-          import sys, time
-          a = time.time()
-          for i in range(50000): print(i, "y" * 60)
-          sys.stdout.flush()
-          print(f"::notice::LOG printed 50000 lines secs={time.time() - a:.1f}", flush=True)
-          P
-      - name: next step
-        run: echo "::notice::LOG next step at $(date -u +%T)"
+          say() { echo "::notice::PERF $*"; }
+          rm -rf pf; mkdir pf; cd pf
+          printf '%s\n' 'import Foundation' 'final class Node { var other: Node?; var data = [UInt8](repeating: 1, count: 100_000) }' 'func leak() { let a = Node(), b = Node(); a.other = b; b.other = a }' 'for _ in 0..<5 { leak() }' 'var x = 0.0; let end = Date().addingTimeInterval(4)' 'while Date() < end { x += sin(x + 1) }' 'print("done", x > -1e9)' > main.swift
+          swiftc -g -O main.swift -o busy || exit 9
+          codesign -s - -f --entitlements <(printf '%s' '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>') busy 2>/dev/null
+          a=$(date +%s); MallocStackLogging=1 perl -e 'alarm 60; exec @ARGV' leaks --atExit -- ./busy > leaks.log 2>&1; r=$?
+          say "leaks rc=$r (1 means leaks found) secs=$(( $(date +%s) - a )) [$(grep -E 'leaks for' leaks.log | cut -c1-120)]"
+          a=$(date +%s); perl -e 'alarm 120; exec @ARGV' xcrun xctrace record --template 'Time Profiler' --output t.trace --launch -- ./busy > tr.log 2>&1; r1=$?
+          say "xctrace rc=$r1 secs=$(( $(date +%s) - a )) size=$(du -sh t.trace 2>/dev/null | cut -f1) [$(tail -1 tr.log | cut -c1-160)]"
+          perl -e 'alarm 60; exec @ARGV' xcrun xctrace export --input t.trace --xpath '/trace-toc/run[1]/data/table[@schema="time-profile"]' > t.xml 2> ex.log; r2=$?
+          say "export rc=$r2 samples=$(grep -c '<row>' t.xml)"
+          [ $r = 1 ] && [ $r1 = 0 ] && [ $r2 = 0 ]
   tool:
     runs-on: xenobox-macos-latest
     timeout-minutes: 4
     steps:
-      - name: write 50000 lines to a file
+      - name: thread sanitizer finds a data race
         run: |
-          python3 - <<'P'
-          import os, time
-          a = time.time()
-          with open(os.environ["RUNNER_TEMP"] + "/o.txt", "w") as f:
-              for i in range(50000): print(i, "y" * 60, file=f)
-          print(f"::notice::LOG wrote 50000 lines to a file secs={time.time() - a:.1f}", flush=True)
-          P
-      - name: next step
-        run: echo "::notice::LOG next step at $(date -u +%T)"
+          rm -rf ts; mkdir ts; cd ts
+          printf '%s\n' 'import Dispatch' 'final class Counter: @unchecked Sendable { var n = 0 }' 'let c = Counter()' 'DispatchQueue.concurrentPerform(iterations: 200) { _ in c.n += 1 }' 'print("total", c.n)' > main.swift
+          swiftc -g -sanitize=thread main.swift -o race || exit 9
+          TSAN_OPTIONS=halt_on_error=1 ./race
   probe:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 7
+    timeout-minutes: 4
     steps:
-      - name: leave background work behind
+      - name: address sanitizer finds a bad read
         run: |
-          nohup sleep 300 > /dev/null 2>&1 &
-          (sleep 300; echo late) &
-          echo "::notice::BACK step done at $(date -u +%T)"
+          rm -rf as; mkdir as; cd as
+          printf '%s\n' 'let p = UnsafeMutablePointer<Int>.allocate(capacity: 4)' 'p.initialize(repeating: 7, count: 4)' 'let i = CommandLine.arguments.count + 5' 'print("value", p[i])' > main.swift
+          swiftc -g -sanitize=address main.swift -o bad || exit 9
+          ./bad
