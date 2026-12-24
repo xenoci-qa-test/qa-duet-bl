@@ -6,36 +6,36 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 9
-    env:
-      FASTLANE_SKIP_UPDATE_CHECK: "1"
-      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
-      LC_ALL: en_US.UTF-8
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
         with:
           repository: nalexn/clean-architecture-swiftui
-      - name: fastlane scan with a JUnit report
+      - name: archive without signing
         run: |
-          say() { echo "::notice::LANE $*"; }
-          a=$(date +%s); fastlane run run_tests project:CountriesSwiftUI.xcodeproj scheme:CountriesSwiftUI device:"iPhone 17" output_types:junit,html output_directory:out clean:true > lane.log 2>&1; r=$?
-          say "fastlane $(fastlane --version 2>/dev/null | grep -oE 'fastlane [0-9.]+' | tail -1) rc=$r secs=$(( $(date +%s) - a ))"
-          say "junit=[$(ls out 2>/dev/null | tr '\n' ' ')] $(grep -oE '<testsuites[^>]*>' out/*.junit out/*.xml 2>/dev/null | head -1 | cut -c1-200)"
-          [ $r = 0 ] || tail -30 lane.log
-          exit $r
+          a=$(date +%s); xcodebuild archive -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/A.xcarchive" CODE_SIGNING_ALLOWED=NO > a.log 2>&1; r=$?
+          echo "::notice::ARCH rc=$r secs=$(( $(date +%s) - a )) size=$(du -sh "$RUNNER_TEMP/A.xcarchive" | cut -f1)"; exit $r
+      - name: export an ipa from the unsigned archive
+        run: |
+          plutil -create xml1 e.plist; plutil -insert method -string release-testing e.plist
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/A.xcarchive" -exportOptionsPlist e.plist -exportPath "$RUNNER_TEMP/ipa"
   tool:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 6
+    timeout-minutes: 4
     steps:
-      - name: fill the disk
+      - name: job summary with a table
+        run: printf '%s\n' '## QA 요약 🙂' '' '| 항목 | 값 |' '|---|---|' '| 통과 | 2 |' '| 실패 | 1 |' >> "$GITHUB_STEP_SUMMARY"
+      - name: pytest with one failing test
         run: |
-          say() { echo "::notice::DISK $*"; }
-          say "before $(df -h "$RUNNER_TEMP" | tail -1 | tr -s ' ')"
-          d="$RUNNER_TEMP/fill"; mkdir -p "$d"; trap 'rm -rf "$d"' EXIT
-          a=$(date +%s); r=0; n=0
-          while [ $n -lt 40 ]; do n=$((n + 1)); mkfile 5g "$d/f$n" 2> err.log; r=$?; [ $r = 0 ] || break; done
-          say "files=$n rc=$r secs=$(( $(date +%s) - a )) err=[$(tail -1 err.log | cut -c1-160)] after $(df -h "$RUNNER_TEMP" | tail -1 | tr -s ' ')"
-          mkdir -p "$d/T/Sources/T"; cd "$d/T" || exit 9
-          printf '%s\n' '// swift-tools-version:5.9' 'import PackageDescription' 'let package = Package(name: "T", targets: [.executableTarget(name: "T")])' > Package.swift
-          echo 'print("hi")' > Sources/T/main.swift
-          swift build
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install pytest || exit 9
+          rm -rf py; mkdir py; printf '%s\n' 'def test_a(): assert 1 == 1' 'def test_b(): assert 2 == 2' 'def test_total_price(): assert 3 * 7 == 20' > py/test_shop.py
+          "$RUNNER_TEMP/v/bin/pytest" py --junitxml=py/report.xml
+  probe:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 4
+    steps:
+      - name: node tests with one failing test
+        run: |
+          rm -rf nd; mkdir nd; cd nd
+          printf '%s\n' "const test = require('node:test'); const assert = require('node:assert');" "test('adds', () => assert.equal(1 + 1, 2));" "test('joins', () => assert.equal('a' + 'b', 'ab'));" "test('total price', () => assert.equal(3 * 7, 20));" > shop.test.js
+          node --test
