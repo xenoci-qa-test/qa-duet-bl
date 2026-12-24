@@ -6,36 +6,29 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 7
+    timeout-minutes: 4
     steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: nalexn/clean-architecture-swiftui
-      - name: archive without signing
+      - name: break a Swift 6 concurrency rule
         run: |
-          a=$(date +%s); xcodebuild archive -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/A.xcarchive" CODE_SIGNING_ALLOWED=NO > a.log 2>&1; r=$?
-          echo "::notice::ARCH rc=$r secs=$(( $(date +%s) - a )) size=$(du -sh "$RUNNER_TEMP/A.xcarchive" | cut -f1)"; exit $r
-      - name: export an ipa from the unsigned archive
-        run: |
-          plutil -create xml1 e.plist; plutil -insert method -string release-testing e.plist
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/A.xcarchive" -exportOptionsPlist e.plist -exportPath "$RUNNER_TEMP/ipa"
+          rm -rf S; mkdir -p S/Sources/S; cd S
+          printf '%s\n' '// swift-tools-version:6.0' 'import PackageDescription' 'let package = Package(name: "S", targets: [.executableTarget(name: "S")])' > Package.swift
+          printf '%s\n' 'final class Cart { var total = 0 }' '@main struct Shop {' '    static func main() async {' '        let cart = Cart()' '        let work = Task.detached { cart.total += 1 }' '        cart.total += 1' '        await work.value' '        print(cart.total)' '    }' '}' > Sources/S/Shop.swift
+          swift build
   tool:
     runs-on: xenobox-macos-latest
     timeout-minutes: 4
     steps:
-      - name: job summary with a table
-        run: printf '%s\n' '## QA 요약 🙂' '' '| 항목 | 값 |' '|---|---|' '| 통과 | 2 |' '| 실패 | 1 |' >> "$GITHUB_STEP_SUMMARY"
-      - name: pytest with one failing test
+      - name: TypeScript type error
         run: |
-          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install pytest || exit 9
-          rm -rf py; mkdir py; printf '%s\n' 'def test_a(): assert 1 == 1' 'def test_b(): assert 2 == 2' 'def test_total_price(): assert 3 * 7 == 20' > py/test_shop.py
-          "$RUNNER_TEMP/v/bin/pytest" py --junitxml=py/report.xml
+          rm -rf ts; mkdir ts; cd ts; npm init -y > /dev/null; npm install --no-audit --no-fund typescript@5.9.3 > /dev/null 2>&1 || exit 9
+          printf '%s\n' 'function price(n: number): string { return n.toFixed(2); }' 'const label: string = price("3");' 'console.log(label);' > shop.ts
+          npx tsc --strict --noEmit shop.ts
   probe:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 4
+    timeout-minutes: 5
     steps:
-      - name: node tests with one failing test
+      - name: rspec with one failing example
         run: |
-          rm -rf nd; mkdir nd; cd nd
-          printf '%s\n' "const test = require('node:test'); const assert = require('node:assert');" "test('adds', () => assert.equal(1 + 1, 2));" "test('joins', () => assert.equal('a' + 'b', 'ab'));" "test('total price', () => assert.equal(3 * 7, 20));" > shop.test.js
-          node --test
+          rm -rf rb; mkdir rb; cd rb; gem install --no-document --install-dir "$PWD/g" rspec > gem.log 2>&1 || { tail -5 gem.log; exit 9; }
+          printf '%s\n' 'RSpec.describe "shop" do' '  it("adds") { expect(1 + 1).to eq(2) }' '  it("joins") { expect("a" + "b").to eq("ab") }' '  it("prices") { expect(3 * 7).to eq(20) }' 'end' > shop_spec.rb
+          GEM_HOME="$PWD/g" GEM_PATH="$PWD/g" "$PWD/g/bin/rspec" shop_spec.rb
