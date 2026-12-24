@@ -6,29 +6,40 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
-      - name: break a Swift 6 concurrency rule
+      - name: print 50000 lines
         run: |
-          rm -rf S; mkdir -p S/Sources/S; cd S
-          printf '%s\n' '// swift-tools-version:6.0' 'import PackageDescription' 'let package = Package(name: "S", targets: [.executableTarget(name: "S")])' > Package.swift
-          printf '%s\n' 'final class Cart { var total = 0 }' '@main struct Shop {' '    static func main() async {' '        let cart = Cart()' '        let work = Task.detached { cart.total += 1 }' '        cart.total += 1' '        await work.value' '        print(cart.total)' '    }' '}' > Sources/S/Shop.swift
-          swift build
+          python3 - <<'P'
+          import sys, time
+          a = time.time()
+          for i in range(50000): print(i, "y" * 60)
+          sys.stdout.flush()
+          print(f"::notice::LOG printed 50000 lines secs={time.time() - a:.1f}", flush=True)
+          P
+      - name: next step
+        run: echo "::notice::LOG next step at $(date -u +%T)"
   tool:
     runs-on: xenobox-macos-latest
     timeout-minutes: 4
     steps:
-      - name: TypeScript type error
+      - name: write 50000 lines to a file
         run: |
-          rm -rf ts; mkdir ts; cd ts; npm init -y > /dev/null; npm install --no-audit --no-fund typescript@5.9.3 > /dev/null 2>&1 || exit 9
-          printf '%s\n' 'function price(n: number): string { return n.toFixed(2); }' 'const label: string = price("3");' 'console.log(label);' > shop.ts
-          npx tsc --strict --noEmit shop.ts
+          python3 - <<'P'
+          import os, time
+          a = time.time()
+          with open(os.environ["RUNNER_TEMP"] + "/o.txt", "w") as f:
+              for i in range(50000): print(i, "y" * 60, file=f)
+          print(f"::notice::LOG wrote 50000 lines to a file secs={time.time() - a:.1f}", flush=True)
+          P
+      - name: next step
+        run: echo "::notice::LOG next step at $(date -u +%T)"
   probe:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 5
+    timeout-minutes: 7
     steps:
-      - name: rspec with one failing example
+      - name: leave background work behind
         run: |
-          rm -rf rb; mkdir rb; cd rb; gem install --no-document --install-dir "$PWD/g" rspec > gem.log 2>&1 || { tail -5 gem.log; exit 9; }
-          printf '%s\n' 'RSpec.describe "shop" do' '  it("adds") { expect(1 + 1).to eq(2) }' '  it("joins") { expect("a" + "b").to eq("ab") }' '  it("prices") { expect(3 * 7).to eq(20) }' 'end' > shop_spec.rb
-          GEM_HOME="$PWD/g" GEM_PATH="$PWD/g" "$PWD/g/bin/rspec" shop_spec.rb
+          nohup sleep 300 > /dev/null 2>&1 &
+          (sleep 300; echo late) &
+          echo "::notice::BACK step done at $(date -u +%T)"
