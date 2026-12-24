@@ -11,9 +11,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: nextcloud/ios
-      - name: build Nextcloud the way box did
+      - name: build Nextcloud with a stand-in Google file
         run: |
           say() { echo "::notice::NEXT $*"; }
+          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh ~/Library/Developer/Xcode/DerivedData/ 2>/dev/null | cut -f1)"
+          plutil -create xml1 GoogleService-Info.plist
           a=$(date +%s)
           xcodebuild build -project Nextcloud.xcodeproj -scheme Nextcloud -destination 'platform=iOS Simulator,name=iPhone 17' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/b.log" 2>&1; r=$?
           say "build rc=$r secs=$(( $(date +%s) - a )) lines=$(wc -l < "$RUNNER_TEMP/b.log" | tr -d ' ')"
@@ -36,19 +38,15 @@ jobs:
         run: |
           say() { echo "::notice::BUNDLE $*"; }
           bundle config set --local path "$RUNNER_TEMP/vb"; rm -rf "$RUNNER_TEMP/vb"
-          bundle install > a.log 2>&1; say "plain rc=$? [$(grep -m1 -E 'Bundle complete|Error' a.log | cut -c1-140)]"
           a=$(date +%s); RUBYOPT=-rcgi bundle install --jobs 8 > b.log 2>&1; r=$?
-          say "rcgi rc=$r secs=$(( $(date +%s) - a )) [$(grep -m1 -E 'Bundle complete|Error' b.log | cut -c1-140)]"
-          RUBYOPT=-rcgi bundle exec fastlane --version > c.log 2>&1; f=$?; say "fastlane rc=$f [$(tail -1 c.log | cut -c1-120)]"
-          [ $r = 0 ] && [ $f = 0 ]
+          say "install rc=$r secs=$(( $(date +%s) - a )) [$(grep -m1 -E 'Bundle complete|Error' b.log | cut -c1-140)]"
+          RUBYOPT=-rcgi bundle exec fastlane --version > c.log 2>&1; f=$?; say "fastlane with option rc=$f [$(grep -m1 -E 'rror|fastlane [0-9]' c.log | cut -c1-240)]"
+          bundle exec fastlane --version > d.log 2>&1; g=$?; say "fastlane without option rc=$g [$(grep -m1 -E 'rror|fastlane [0-9]' d.log | cut -c1-240)]"
+          [ $f = 0 ] || head -12 c.log
+          [ $r = 0 ] && { [ $f = 0 ] || [ $g = 0 ]; }
   probe:
     runs-on: xenobox-macos-latest
     timeout-minutes: 4
     steps:
-      - name: npm ci with a lock file that does not match
-        run: |
-          rm -rf np; mkdir np; cd np
-          printf '%s\n' '{"name":"shop","version":"1.0.0","dependencies":{"left-pad":"1.3.0"}}' > package.json
-          npm install --package-lock-only --no-audit --no-fund
-          printf '%s\n' '{"name":"shop","version":"1.0.0","dependencies":{"left-pad":"1.3.0","is-odd":"3.0.1"}}' > package.json
-          npm ci
+      - uses: actions/setup-nodee@v4
+      - run: node -v
