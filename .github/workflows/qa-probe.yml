@@ -6,49 +6,54 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: nalexn/clean-architecture-swiftui
-      - name: tests with coverage and retries
+          repository: Automattic/pocket-casts-ios
+          sparse-checkout: |
+            Gemfile
+            Gemfile.lock
+            .ruby-version
+            fastlane
+      - uses: ruby/setup-ruby@v1
+      - name: bundle install with the Bundler that failed in box
         run: |
-          say() { echo "::notice::COV $*"; }
-          rm -rf "$RUNNER_TEMP/r.xcresult"; a=$(date +%s)
-          perl -e 'alarm 420; exec @ARGV' xcodebuild test -project CountriesSwiftUI.xcodeproj -scheme CountriesSwiftUI -destination 'platform=iOS Simulator,name=iPhone 17' -enableCodeCoverage YES -retry-tests-on-failure -test-iterations 3 -resultBundlePath "$RUNNER_TEMP/r.xcresult" > t.log 2>&1; r=$?
-          say "test rc=$r secs=$(( $(date +%s) - a )) $(xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/r.xcresult" | jq -c '{result,passedTests,failedTests,skippedTests}')"
-          xcrun xccov view --report --json "$RUNNER_TEMP/r.xcresult" > c.json; v=$?
-          say "xccov rc=$v $(jq -r '[.targets[] | .name + "=" + ((.lineCoverage * 1000 | round) / 10 | tostring) + "%"] | join(" ")' c.json)"
-          echo "| target | lines |" >> "$GITHUB_STEP_SUMMARY"; echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          jq -r '.targets[] | "| \(.name) | \((.lineCoverage * 1000 | round) / 10)% |"' c.json >> "$GITHUB_STEP_SUMMARY"
-          [ $r = 0 ] || grep -E 'error:' t.log | head -5
-          [ $r = 0 ] && [ $v = 0 ]
+          say() { echo "::notice::BUNDLE $*"; }
+          has() { case "${HTTPS_PROXY:-$https_proxy}" in *@*) echo with-login;; "") echo none;; *) echo plain;; esac; }
+          v=$(tail -1 Gemfile.lock | tr -d ' '); gem install bundler -v "$v" --no-document > g.log 2>&1
+          say "ruby=$(ruby -v | cut -d' ' -f2) bundler=$v proxy=$(has)"
+          bundle config set --local path "$RUNNER_TEMP/vb"; rm -rf "$RUNNER_TEMP/vb"
+          a=$(date +%s); perl -e 'alarm 240; exec @ARGV' bundle install --jobs 8 > b.log 2>&1; r=$?
+          say "install rc=$r secs=$(( $(date +%s) - a )) [$(grep -m1 -E 'Bundle complete|Error|error' b.log | cut -c1-200)]"
+          [ $r = 0 ] || tail -20 b.log
+          exit $r
   tool:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - uses: actions/setup-go@v6
-        with:
-          go-version: stable
-          cache: false
-      - name: Go library as an iOS framework
+      - name: do common languages reach the internet
         run: |
-          say() { echo "::notice::GO $*"; }
-          export GOPATH="$RUNNER_TEMP/gp"; export PATH="$GOPATH/bin:$PATH"; rm -rf "$RUNNER_TEMP/gm"; mkdir -p "$RUNNER_TEMP/gm"; cd "$RUNNER_TEMP/gm"
-          printf '%s\n' 'package hello' '' 'func Greet(name string) string { return "Hi " + name }' > hello.go
-          a=$(date +%s); go mod init example.com/hello > g.log 2>&1; go install golang.org/x/mobile/cmd/gomobile@latest >> g.log 2>&1 && go install golang.org/x/mobile/cmd/gobind@latest >> g.log 2>&1 && go get -tool golang.org/x/mobile/cmd/gobind@latest >> g.log 2>&1; r=$?
-          say "$(go version | cut -d' ' -f3) install rc=$r secs=$(( $(date +%s) - a ))"
-          a=$(date +%s); gomobile bind -target ios,iossimulator -o Hello.xcframework . >> g.log 2>&1; r=$?
-          say "bind rc=$r secs=$(( $(date +%s) - a )) size=$(du -sh Hello.xcframework 2>/dev/null | cut -f1) slices=[$(ls Hello.xcframework 2>/dev/null | tr '\n' ' ')]"
-          [ $r = 0 ] || tail -15 g.log
-          exit $r
+          say() { echo "::notice::NET $*"; }
+          rm -rf "$RUNNER_TEMP/nt"; mkdir "$RUNNER_TEMP/nt"; cd "$RUNNER_TEMP/nt"; u=https://example.com/; bad=""
+          t() { n=$1; shift; o=$(perl -e 'alarm 40; exec @ARGV' "$@" 2>&1); r=$?; case "$o" in *"Example Domain"*) k=ok;; *) k=FAIL; bad="$bad $n"; say "$n rc=$r [$(echo "$o" | tail -1 | cut -c1-200)]";; esac; echo "$n $k rc=$r"; }
+          t curl curl -s $u
+          t python python3 -c "import urllib.request as u; print(u.urlopen('$u').read().decode())"
+          t node node -e "fetch('$u').then(r => r.text()).then(console.log)"
+          t ruby ruby -rnet/http -e "puts Net::HTTP.get(URI('$u'))"
+          printf '%s\n' 'import java.net.URI; import java.net.http.*;' 'class T { public static void main(String[] a) throws Exception { System.out.println(HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(a[0])).build(), HttpResponse.BodyHandlers.ofString()).body()); } }' > T.java
+          t java java T.java $u
+          printf '%s\n' 'import Foundation' 'print(try String(contentsOf: URL(string: CommandLine.arguments[1])!, encoding: .utf8))' > n.swift
+          swiftc n.swift -o n > /dev/null 2>&1; t swift ./n $u
+          t perl perl -MHTTP::Tiny -e "print HTTP::Tiny->new->get('$u')->{content}"
+          t php php -r "echo file_get_contents('$u');"
+          say "failed=[$bad ]"; [ -z "$bad" ]
   probe:
     runs-on: xenobox-macos-latest
     timeout-minutes: 4
     steps:
-      - name: two servers on one port
+      - name: Gemfile asks for a version that does not exist
         run: |
-          rm -rf sv; mkdir sv; cd sv
-          printf '%s\n' 'const http = require("http");' 'http.createServer((q, s) => s.end("ok")).listen(8080, () => console.log("up", process.pid));' > server.js
-          node server.js & sleep 1
-          node server.js
+          rm -rf gf; mkdir gf; cd gf
+          printf '%s\n' "source 'https://rubygems.org'" "gem 'cocoapods', '99.0.0'" > Gemfile
+          bundle install
