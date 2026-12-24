@@ -6,17 +6,20 @@ defaults:
 jobs:
   app:
     runs-on: xenobox-macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
-      - name: React Native app
+      - uses: actions/checkout@v4
+        with:
+          repository: element-hq/element-x-ios
+      - name: build a large app into the default DerivedData folder
         run: |
-          say() { echo "::notice::RN $*"; }
-          say "run=$GITHUB_RUN_NUMBER node=$(node -v) pod=$(pod --version 2>/dev/null) ruby=$(ruby -v | cut -d' ' -f2) dd_before=$(du -sh ~/Library/Developer/Xcode/DerivedData/ | cut -f1) podcache_before=$(du -sh ~/Library/Caches/CocoaPods/ 2>/dev/null | cut -f1)"
-          rm -rf QaApp; a=$(date +%s)
-          npx --yes @react-native-community/cli@latest init QaApp --skip-install --skip-git-init > init.log 2>&1; say "init rc=$? secs=$(( $(date +%s) - a )) last=[$(grep -v '^ *$' init.log | tail -1 | cut -c1-120)]"
-          cd QaApp || exit 1
-          a=$(date +%s); npm install > npm.log 2>&1; say "npm rc=$? secs=$(( $(date +%s) - a )) rn=$(node -p "require('./node_modules/react-native/package.json').version")"
-          a=$(date +%s); (cd ios && pod install) > pod.log 2>&1; say "pod rc=$? secs=$(( $(date +%s) - a )) last=[$(tail -1 pod.log | cut -c1-150)]"
-          a=$(date +%s); xcodebuild build -workspace ios/QaApp.xcworkspace -scheme QaApp -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > b.log 2>&1; r=$?
-          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -cE '^(SwiftCompile|CompileC) ' b.log) err=[$(grep 'error:' b.log | head -2 | tr '\n' ' ' | cut -c1-250)] dd=$(du -sh ~/Library/Developer/Xcode/DerivedData/ | cut -f1)"
+          say() { echo "::notice::BIG $*"; }
+          dd="$HOME/Library/Developer/Xcode/DerivedData"
+          say "run=$GITHUB_RUN_NUMBER kept=$(du -sh "$dd" 2>/dev/null | cut -f1) cpu=$(sysctl -n hw.ncpu) mem=$(( $(sysctl -n hw.memsize) / 1073741824 ))GB"
+          a=$(date +%s); xcodegen > gen.log 2>&1; r=$?; say "xcodegen rc=$r secs=$(( $(date +%s) - a ))"; [ $r = 0 ] || { tail -20 gen.log; exit $r; }
+          c=(-project ElementX.xcodeproj -scheme ElementX -destination 'generic/platform=iOS Simulator' -skipMacroValidation -skipPackagePluginValidation)
+          a=$(date +%s); xcodebuild -resolvePackageDependencies "${c[@]:0:4}" > spm.log 2>&1; r=$?; say "packages rc=$r secs=$(( $(date +%s) - a ))"
+          a=$(date +%s); xcodebuild build "${c[@]}" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 > b.log 2>&1; r=$?
+          say "build rc=$r secs=$(( $(date +%s) - a )) compiled=$(grep -c '^SwiftCompile ' b.log) lines=$(wc -l < b.log | tr -d ' ') size=$(du -sh "$dd" | cut -f1) err=[$(grep 'error:' b.log | head -1 | cut -c1-200)]"
+          [ $r = 0 ] || tail -30 b.log
           exit $r
