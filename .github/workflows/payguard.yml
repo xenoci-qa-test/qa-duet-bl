@@ -20,9 +20,23 @@ jobs:
         working-directory: PayGuard
     steps:
       - uses: actions/checkout@v4
+      - name: Make a throwaway keychain for the tests
+        run: |
+          security delete-keychain payguard-ci.keychain-db 2>/dev/null || true
+          security create-keychain -p throwaway payguard-ci.keychain-db
+          security set-keychain-settings payguard-ci.keychain-db
+          security unlock-keychain -p throwaway payguard-ci.keychain-db
+          security list-keychains -d user -s payguard-ci.keychain-db
+          security default-keychain -d user -s payguard-ci.keychain-db
+          security default-keychain
       - name: Test on macOS
         run: swift test --enable-code-coverage
-      - name: Line coverage
-        run: swift test --show-codecov-path | xargs jq '.data[0].totals.lines.percent'
+      - name: Line coverage of the SDK sources
+        run: |
+          swift test --show-codecov-path | xargs jq -c '.data[0].files[] | select(.filename | contains("/Sources/")) | [(.filename | split("/") | last), .summary.lines.covered, .summary.lines.count]'
+          swift test --show-codecov-path | xargs jq '[.data[0].files[] | select(.filename | contains("/Sources/")) | .summary.lines] | 100 * (map(.covered) | add) / (map(.count) | add)'
       - name: Build for iOS Simulator
         run: xcodebuild build -scheme PayGuard-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath .dd -quiet
+      - name: Remove the throwaway keychain
+        if: always()
+        run: security delete-keychain payguard-ci.keychain-db
