@@ -1,0 +1,28 @@
+name: payguard
+on:
+  push:
+    branches: [main]
+    paths:
+      - "PayGuard/**"
+      - ".github/workflows/payguard.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: payguard
+  cancel-in-progress: true
+jobs:
+  sdk:
+    runs-on: xenobox-macos-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: PayGuard
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test on macOS
+        run: swift test --enable-code-coverage
+      - name: Line coverage
+        run: swift test --show-codecov-path | xargs jq '.data[0].totals.lines.percent'
+      - name: Build for iOS Simulator
+        run: xcodebuild build -scheme PayGuard-Package -destination 'generic/platform=iOS Simulator' -derivedDataPath .dd -quiet

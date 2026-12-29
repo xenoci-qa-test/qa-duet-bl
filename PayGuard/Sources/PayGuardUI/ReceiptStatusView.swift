@@ -1,0 +1,67 @@
+import PayGuardCore
+import SwiftUI
+public struct ReceiptStatus: Equatable {
+    public enum Tone: Equatable { case good, warning, danger }
+    public let title: String
+    public let detail: String
+    public let symbol: String
+    public let tone: Tone
+    public init(_ verdict: ReceiptVerdict) {
+        switch verdict {
+        case .valid(let payload):
+            title = "이용 중"
+            detail = payload.productID
+            symbol = "checkmark.seal.fill"
+            tone = .good
+        case .expired(let payload):
+            title = "기간이 끝났어요"
+            detail = payload.productID
+            symbol = "clock.badge.exclamationmark"
+            tone = .warning
+        case .revoked(let payload):
+            title = "환불된 구매예요"
+            detail = payload.productID
+            symbol = "arrow.uturn.backward.circle"
+            tone = .warning
+        case .wrongApp:
+            title = "다른 앱의 영수증이에요"
+            detail = "이 앱에서 산 영수증만 쓸 수 있어요"
+            symbol = "xmark.shield"
+            tone = .danger
+        case .badSignature, .malformed:
+            title = "영수증을 확인할 수 없어요"
+            detail = "구매 복원을 다시 해 주세요"
+            symbol = "xmark.shield"
+            tone = .danger
+        }
+    }
+}
+public struct ReceiptStatusView: View {
+    private let status: ReceiptStatus
+    private let onRestore: () -> Void
+    public init(verdict: ReceiptVerdict, onRestore: @escaping () -> Void) {
+        self.status = ReceiptStatus(verdict)
+        self.onRestore = onRestore
+    }
+    private var color: Color {
+        switch status.tone {
+        case .good: return .green
+        case .warning: return .orange
+        case .danger: return .red
+        }
+    }
+    public var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: status.symbol)
+                .font(.largeTitle)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            Text(status.title).font(.headline)
+            Text(status.detail).font(.subheadline).foregroundStyle(.secondary)
+            if status.tone != .good {
+                Button("구매 복원", action: onRestore).buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
+    }
+}
